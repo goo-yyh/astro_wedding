@@ -4,16 +4,18 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "start": "node --env-file-if-exists=.env dist/server/entry.mjs",
+    "start": "astro preview",
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "check:seo": "node scripts/search.mjs",
+    "indexnow": "node scripts/search.mjs --live --submit"
   },
   "dependencies": {
-    "@astrojs/node": "^10.1.4",
     "@astrojs/preact": "^5.1.5",
-    "@astrojs/vercel": "^10.0.8",
+    "@floating-ui/dom": "^1.8.0",
+    "@vercel/analytics": "^2.0.1",
     "astro": "^6.4.8",
     "lunar-typescript": "^1.8.6",
     "preact": "^10.29.8"

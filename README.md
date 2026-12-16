@@ -1,32 +1,41 @@
 # 婚期计算
 
-根据新人生日、所选民俗规则和家庭档期筛选婚期。浏览器负责公农历换算、规则核对、分类和排序。DeepSeek 可将用户备注整理成待确认的条件，并在两日对照中选出值得关注的差异。
+Astro 构建静态页面，Preact 在浏览器中按北京时间初始化日期。公农历换算、规则核对、排序与两日对比均在本地完成。运行测算无需服务端接口、数据库或 API 密钥。
 
-## 本地运行
+## 本地开发
 
-使用 Node.js 22.12 或更高版本。在项目根目录执行：
+使用 Node.js 22.12 或更高版本，在项目根目录执行以下命令。
 
 ```sh
 npm ci
 npm run dev
 ```
 
-AI 服务端读取环境变量 `deepseek_key`，本地可放在项目根目录的 `.env`。未配置时仍可使用日期计算和对照表。不要将密钥放入浏览器环境变量。
-
-## 构建与启动
+## 检查与预览
 
 ```sh
 npm run check
+npm test
 npm run build
-npm start
+npm run preview
 ```
 
-本地构建使用 Astro Node standalone 适配器。Node 服务同时提供页面和同源的 `/api/analysis`，可通过 HOST、PORT 配置监听地址与端口。
+将 `dist/` 作为静态目录发布即可。Vercel 项目采用 Astro 预设，构建命令为 `npm run build`。Vercel Web Analytics 统计页面访问量，表单数据和测算结果仅在浏览器中处理。
 
-Vercel 项目 `astro_wedding` 从 `main` 部署到 [正式网站](https://www.weddingsavior.com)。使用 Astro 框架预设和 Node.js 24.x，构建时由 `VERCEL=1` 启用 Vercel 适配器。AI 接口从 Production 环境读取敏感变量 `deepseek_key`。更新变量后需重新部署，再运行以下命令验证线上备注解析、评分和首选日期。
+## 回归验证
+
+在本地预览运行时，用独立的 Playwright 会话验证表单校验、五种婚期范围、缺失资料补填、日期对比和移动端布局。脚本固定浏览器日期为 2026 年 12 月 16 日，使用测试生日，不需要真实资料。端口按预览服务输出调整。
 
 ```sh
-WEDDING_TEST_URL=https://www.weddingsavior.com node --experimental-strip-types scripts/verify-deepseek.mjs
+npx --yes --package @playwright/cli playwright-cli -s=wedding-test open http://localhost:4321/ --browser=chrome
+npx --yes --package @playwright/cli playwright-cli -s=wedding-test run-code --filename=scripts/verify-flow.js
+npx --yes --package @playwright/cli playwright-cli -s=wedding-test close
 ```
 
-产品口径见 [婚期计算网站设计方案](specs/婚期计算网站设计方案.md)。页面「规则说明」列出本版采用的生肖换年、闰月与行嫁月份口径。
+运行 `node --experimental-strip-types scripts/verify-hko.mjs` 可用香港天文台历表核对 2023 至 2029 年的公农历换算、星期、四离和四绝。默认联网下载历表，也可以用 `HKO_TABLE_DIR` 指向存有 `2022.txt` 至 `2029.txt` 的本地目录。
+
+## 搜索与收录
+
+生产主域名为 https://www.weddingsavior.com/ 。首页静态输出表单，浏览器接管后按北京时间显示实时黄历及默认日期。规则页与 2027 年周末表均可直接阅读。新增公开页时同步更新 `src/pages/sitemap.xml.ts`，不收录用户输入或结果。
+
+`npm run build && npm run check:seo` 检查静态 HTML、规范网址、结构化数据、站点地图和验证文件。发布后用 `npm run check:seo -- --live` 检查线上页面。首次发布或所有页面变更后可用 `npm run indexnow` 校验并通知 IndexNow。该命令会提交站点地图内所有页面，请勿对未变更的页面反复提交。首页的两项站长验证标签和 public 下的 IndexNow 验证文件须长期保留。

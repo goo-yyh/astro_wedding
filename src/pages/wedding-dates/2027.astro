@@ -1,0 +1,59 @@
+---
+import WeddingLayout from "../../layouts/WeddingLayout.astro";
+import { dateRange, marriageSuitable, solar } from "../../wedding/calendar";
+
+const dates = dateRange("2027-01-01", "2027-12-31").flatMap((date) => {
+  const day = solar(date);
+  if (![0, 6].includes(day.getWeek())) return [];
+  const lunar = day.getLunar();
+  if (!marriageSuitable(lunar.getDayYi(), lunar.getDayJi())) return [];
+  return [{
+    date, month: day.getMonth(), day: day.getDay(),
+    week: day.getWeek() === 6 ? "周六" : "周日",
+    lunar: lunar.getMonthInChinese() + "月" + lunar.getDayInChinese(),
+    clash: lunar.getDayChongShengXiao(),
+  }];
+});
+const months = Array.from({ length: 12 }, (_, index) => index + 1);
+const saturdays = dates.filter((d) => d.week === "周六").length;
+---
+<WeddingLayout
+  title="2027 年结婚吉日查询 | 周末宜嫁娶日期表 · 婚期计算"
+  description={`2027 年有 ${dates.length} 个周六或周日符合本站黄历宜嫁娶条件。按月查公历、农历、星期及当日所冲生肖，再结合新人生日和酒店档期比较婚期。`}
+>
+  <main class="wrap">
+    <article class="guide panel">
+      <h1>2027 年周末宜嫁娶日期表</h1>
+      <p>按本站黄历，2027 年共有 <strong>{dates.length} 个周末日期</strong>宜嫁娶，其中周六 {saturdays} 天、周日 {dates.length - saturdays} 天。下表只选「宜」中有嫁娶且「忌」中没有嫁娶的周六和周日，未核对调休、个人生肖或场地档期。</p>
+      <nav aria-label="按公历月份跳转">
+        {months.map((m) => <a href={`#m${m}`}>{m} 月</a>)}
+      </nav>
+      <p>想比较其中几天？打开<a href="/">婚期计算器</a>，在「婚期范围」选择「指定日期」，再填入双方生日核对。</p>
+      {months.map((m) => {
+        const rows = dates.filter((d) => d.month === m);
+        return <section>
+          <h2 id={`m${m}`}>2027 年 {m} 月</h2>
+          {rows.length ? <table aria-labelledby={`m${m}`}>
+            <thead><tr><th scope="col">公历</th><th scope="col">星期</th><th scope="col">农历</th><th scope="col">生肖冲日</th></tr></thead>
+            <tbody>{rows.map((r) => <tr>
+              <th scope="row"><time datetime={r.date}>{r.month}月{r.day}日</time></th>
+              <td>{r.week}</td><td>{r.lunar}</td><td>冲{r.clash}</td>
+            </tr>)}</tbody>
+          </table> : <p>本月没有同时符合这两个条件的日期。</p>}
+        </section>;
+      })}
+      <h2>这些日期适合所有新人吗？</h2>
+      <p>还要看你们选择的条件。例如 4 月 17 日是周六，黄历宜嫁娶，当天冲猴。如果一方属猴并要求避开生肖冲日，测算器就会排除这一天。</p>
+      <p>表中日期按北京时间和 lunar-typescript 1.8.6 生成。民俗规则仅供参考，可查看<a href="/guide/">行嫁月对照表和评分方法</a>。</p>
+      <a class="primary" href="/">按双方生日筛选婚期</a>
+    </article>
+  </main>
+</WeddingLayout>
+<style>
+  nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 6px; margin: 1rem 0; }
+  nav a { background: var(--redwash); padding: .6rem 0; text-align: center; color: var(--red); border-radius: 5px; text-decoration: none; }
+  section { container-type: inline-size; }
+  @container (width < 350px) {
+    .guide :is(td, th) { padding-inline: 2px; }
+  }
+</style>

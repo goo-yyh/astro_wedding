@@ -1,0 +1,100 @@
+---
+import Analytics from "@vercel/analytics/astro";
+import "../styles/wedding.css";
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const base = Astro.site!;
+const canonical = new URL(Astro.url.pathname.replace(/\/?$/, "/"), base).href;
+const image = new URL("/images/cranes.webp", base).href;
+const website = {
+  "@type": "WebSite",
+  "@id": base.href + "#website",
+  name: "婚期计算",
+  alternateName: "Wedding Savior",
+  url: base.href,
+  inLanguage: "zh-CN",
+};
+const home = Astro.url.pathname === "/";
+const graph = {
+  "@context": "https://schema.org",
+  "@graph": [
+    website,
+    {
+      "@type": "WebPage",
+      url: canonical,
+      name: title,
+      inLanguage: "zh-CN",
+      description,
+      isPartOf: { "@id": website["@id"] },
+      ...(home && {
+        mainEntity: {
+          "@type": "WebApplication",
+          name: "婚期计算器",
+          url: canonical,
+          applicationCategory: "LifestyleApplication",
+          operatingSystem: "Web",
+          isAccessibleForFree: true,
+          description,
+          inLanguage: "zh-CN",
+        },
+      }),
+    },
+  ],
+};
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#faf8f5" />
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="婚期计算 · Wedding Savior" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta name="twitter:card" content="summary_large_image" />
+    {home && <>
+      <meta name="google-site-verification" content="RtIEDIWHDQDbpX54HwBhc-r9ZTthYSsDBOiYjDtm8rs" />
+      <meta name="msvalidate.01" content="6BE18590C2E3F0641ED482DD0ED9E82B" />
+    </>}
+    <script type="application/ld+json" set:html={JSON.stringify(graph).replaceAll("<", "\\u003c")} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <header class="site-head">
+      <div class="wrap header-inner">
+        <a class="brand" href={home ? "#calculator" : "/"}>
+          <span class="seal" aria-hidden="true">囍</span>婚期计算
+        </a>
+        <nav aria-label="主导航">
+          <a href="/#calculator" data-page="calculator">婚期测算</a>
+          <a href="/guide/" data-page="guide" aria-current={canonical.endsWith("/guide/") ? "page" : undefined}>规则说明</a>
+        </nav>
+      </div>
+    </header>
+    <slot />
+    {import.meta.env.VERCEL === "1" && <Analytics />}
+    <script>
+      function markActivePage() {
+        if (location.pathname !== "/") return;
+        const page = location.hash === "#guide" ? "guide" : "calculator";
+        for (const link of document.querySelectorAll<HTMLAnchorElement>("[data-page]")) {
+          if (link.dataset.page === page) link.setAttribute("aria-current", "page");
+          else link.removeAttribute("aria-current");
+        }
+      }
+      markActivePage();
+      window.addEventListener("hashchange", markActivePage);
+    </script>
+  </body>
+</html>

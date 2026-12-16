@@ -1,7 +1,9 @@
-import { servicePages } from "./service";
-import { useState, useEffect } from "preact/hooks";
-import { Solar } from "lunar-typescript";
+import { DateField, DateListField, Segments } from "./Controls";
+import { Icon } from "./Icon";
+import { Guide } from "./Guide";
+import { useState, useEffect, useMemo } from "preact/hooks";
 import {
+  today,
   birthday,
   calculate,
   dateRange,
@@ -11,13 +13,21 @@ import {
   two,
   levels,
   ids,
-  rules,
   type Birth,
+  rules,
+  type Row,
+  type DateWindow,
   dateReport,
   type WeddingReport,
 } from "./calendar";
-import { BirthField, Icon, SettingsForm } from "./Fields";
+import { BirthField, SettingsForm } from "./Fields";
 import { Results } from "./Results";
+const modes = ["半年内", "一年内", "选月份", "自定义", "指定日期"] as const;
+type Mode = (typeof modes)[number];
+type FormError = {
+  field: "bride" | "groom" | "dates" | "week" | "form";
+  message: string;
+};
 const blank: Birth = { kind: "公历", value: "", leap: false };
 function Almanac({ now }: { now: string }) {
   const [offset, setOffset] = useState(0);
@@ -29,18 +39,16 @@ function Almanac({ now }: { now: string }) {
         <span>
           <Icon name="book" size={17} /> 黄历速览
         </span>
-        <span>{day.getYear()} 年</span>
+        <span>
+          {day.getYear()} 年 {day.getMonth()} 月
+        </span>
       </div>
       <div class="almanac-body">
         <div class="almanac-date">
-          <div>
-            <span>
-              {day.getMonth()} 月 · 星期{"日一二三四五六"[day.getWeek()]}
-            </span>
-            <strong>{two(day.getDay())}</strong>
-          </div>
+          <span>星期{"日一二三四五六"[day.getWeek()]}</span>
+          <strong>{two(day.getDay())}</strong>
           <div class="lunar-date">
-            {l.getMonthInChinese()}月{l.getDayInChinese()}
+            农历{l.getMonthInChinese()}月{l.getDayInChinese()}
           </div>
         </div>
         <p class="day-pillar">
@@ -58,152 +66,176 @@ function Almanac({ now }: { now: string }) {
       </div>
       <div class="almanac-nav">
         <button aria-label="前一天" onClick={() => setOffset(offset - 1)}>
-          ‹
+          <Icon name="left" size={17} />
         </button>
         <button onClick={() => setOffset(0)}>
-          {offset === 0 ? "今日" : day.toYmd() + " · 返回今日"}
+          {offset === 0 ? "今天" : "返回今日"}
         </button>
         <button aria-label="后一天" onClick={() => setOffset(offset + 1)}>
-          ›
+          <Icon name="right" size={17} />
         </button>
       </div>
     </section>
   );
 }
-function Guide({ close }: { close: () => void }) {
-  return (
-    <div class="guide panel">
-      <h1>择日规则说明</h1>
-      <p>
-        本工具用于中国境内婚礼筹备。所有日期按北京时间核对，规则的适用范围可在计算前调整。
-      </p>
-      <h2>结果如何产生</h2>
-      <p>
-        必须条件不符合的日期归入已排除；尚缺资料的归入待核对。其余日期按已核对的偏好组等权计算百分制匹配分，四舍五入到整数。同分按日期先后显示。只有必须条件、且全部通过时记
-        100 分。没有可评分依据时不指定首选。分数体现规则匹配程度。
-      </p>
-      <h2>历法与月份</h2>
-      <p>
-        公农历、生肖、宜忌、吉神和节气采用 lunar-typescript
-        1.8.6。生肖按农历新年换年。女方月份按下表，闰月按同名月份核对。
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>女方生肖</th>
-            <th>大利月</th>
-            <th>小利月</th>
-          </tr>
-        </thead>
-        <tbody>
-          {[
-            ["鸡、兔", "一、七", "六、十二"],
-            ["虎、猴", "二、八", "三、九"],
-            ["蛇、猪", "三、九", "二、八"],
-            ["龙、狗", "四、十", "五、十一"],
-            ["牛、羊", "五、十一", "四、十"],
-            ["鼠、马", "六、十二", "一、七"],
-          ].map((r) => (
-            <tr>
-              {r.map((x) => (
-                <td>{x}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <h2>传统择日</h2>
-      <p>
-        三娘煞按农历初三、初七、十三、十八、廿二、廿七。杨公忌采用常见十三日表，闰月不重复套用。四离按二分二至前一日，四绝按四立前一日。不将日取当日吉神中的“不将”，建除偏好成、开、定、满。
-      </p>
-      <h2>家庭资料与 AI</h2>
-      <p>
-        生日和档期在本页计算。点击整理备注时，发送备注和意向时段给
-        DeepSeek；比较婚期时仅发送所选日期与规则结论。关闭页面后需重新填写。
-      </p>
-      <button class="primary" onClick={close}>
-        返回婚期计算 <Icon name="arrow" size={16} />
-      </button>
-    </div>
-  );
-}
-export default function Planner({ now }: { now: string }) {
+export default function Planner() {
   const [bride, setBride] = useState<Birth>({ ...blank }),
     [groom, setGroom] = useState<Birth>({ ...blank });
-  const initial = solar(now).next(1).toYmd();
-  const [start, setStart] = useState(initial),
-    [end, setEnd] = useState(solar(initial).next(179).toYmd()),
-    [mode, setMode] = useState("未来半年"),
-    [list, setList] = useState("");
+  const [now] = useState(today);
+  const [initial] = useState(() => solar(now).next(1).toYmd());
+  const [mode, setMode] = useState<Mode>("半年内");
+  const [month, setMonth] = useState(initial.slice(0, 7) + "-01");
+  const [custom, setCustom] = useState<DateWindow>();
+  const [list, setList] = useState("");
+  const { start, end } = useMemo(() => {
+    if (mode === "选月份")
+      return { start: month, end: solar(month).nextMonth(1).next(-1).toYmd() };
+    if (mode === "自定义" && custom) return custom;
+    if (mode === "指定日期")
+      return { start: intervals(list)[0]?.start ?? initial, end: initial };
+    return {
+      start: initial,
+      end: solar(initial)
+        .next(mode === "一年内" ? 364 : 179)
+        .toYmd(),
+    };
+  }, [mode, month, custom, list, initial]);
   const [settings, update] = useState(initialSettings),
-    [advanced, setAdvanced] = useState(false),
-    [notes, setNotes] = useState(""),
-    [error, setError] = useState(""),
+    [advanced, setAdvanced] = useState(true),
+    [error, setError] = useState<FormError>(),
     [busy, setBusy] = useState(false);
   const [results, setResults] = useState<WeddingReport | null>(null),
     [remember, setRemember] = useState(""),
-    [guide, setGuide] = useState(false);
+    [guide, setGuide] = useState(false),
+    [ready, setReady] = useState(false);
   useEffect(() => {
-    const nav = () => setGuide(location.hash === "#guide");
-    nav();
+    const nav = () => {
+      if (location.hash === "#guide")
+        document
+          .querySelector<HTMLDialogElement>("#results dialog[open]")
+          ?.close();
+      setGuide(location.hash === "#guide");
+      window.scrollTo(0, 0);
+    };
+    setReady(true);
+    if (location.hash === "#guide") nav();
+    // Keep the current form in memory when reading the guide in this tab.
+    const guideLink = document.querySelector<HTMLAnchorElement>(
+      '[data-page="guide"]',
+    );
+    const openGuide = (event: MouseEvent) => {
+      if (
+        event.button ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      event.preventDefault();
+      location.hash = "guide";
+    };
+    guideLink?.addEventListener("click", openGuide);
     window.addEventListener("hashchange", nav);
-    return () => window.removeEventListener("hashchange", nav);
+    return () => {
+      guideLink?.removeEventListener("click", openGuide);
+      window.removeEventListener("hashchange", nav);
+    };
   }, []);
-  function help(on: boolean) {
-    location.hash = on ? "guide" : "calculator";
-    setGuide(on);
-    window.scrollTo(0, 0);
+
+  function changeMode(next: Mode) {
+    if (next === mode) return;
+    if (next === "自定义" && !custom && mode !== "指定日期")
+      setCustom({ start, end });
+    setMode(next);
+    if (error?.field === "dates") setError(undefined);
   }
-  function changeMode(m: string) {
-    setMode(m);
-    if (m === "未来半年" || m === "未来一年") {
-      setStart(initial);
-      setEnd(
-        solar(initial)
-          .next(m === "未来半年" ? 179 : 364)
-          .toYmd(),
-      );
-    }
-    if (m === "选择月份") {
-      setStart(initial.slice(0, 7) + "-01");
-      setEnd(
-        Solar.fromYmd(+initial.slice(0, 4), +initial.slice(5, 7), 1)
-          .nextMonth(1)
-          .next(-1)
-          .toYmd(),
-      );
-    }
+  function changeRange(range: DateWindow) {
+    setCustom(range);
+    setMode("自定义");
+    if (error?.field === "dates") setError(undefined);
+  }
+  function openSettings(target?: Pick<Row, "id" | "group">) {
+    setAdvanced(true);
+    requestAnimationFrame(() => {
+      const section = document.getElementById("settings");
+      if (!target) {
+        section?.scrollIntoView({ block: "start" });
+        return;
+      }
+      const group = document.getElementById(
+        "group-" + target.group,
+      ) as HTMLDetailsElement | null;
+      if (group) group.open = true;
+      const entry = document.getElementById("entry-" + target.id);
+      const button =
+        entry?.querySelector<HTMLElement>(
+          "[data-incomplete] .dialog > .trigger, .date-list .dialog > .trigger",
+        ) ??
+        entry?.querySelector<HTMLElement>("button:enabled") ??
+        group?.querySelector("summary");
+      button?.focus({ preventScroll: true });
+      (button ?? group ?? section)?.scrollIntoView({ block: "center" });
+    });
+  }
+  function fail(field: FormError["field"], message: string) {
+    setError({ field, message });
+    requestAnimationFrame(() => {
+      const control =
+        document.querySelector<HTMLElement>('.planner [aria-invalid="true"]') ??
+        document.getElementById("form-error");
+      control?.focus({ preventScroll: true });
+      control?.scrollIntoView({ block: "center" });
+    });
   }
   async function submit(e: Event) {
     e.preventDefault();
-    setError("");
-    setBusy(true);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    if (busy) return;
+    for (const [field, b] of [
+      ["bride", bride],
+      ["groom", groom],
+    ] as const) {
+      if (!b.value || b.value.endsWith("-"))
+        return fail(field, "请选择完整的出生年月日。");
+      if (birthday(b).getSolar().toYmd() > now)
+        return fail(field, "生日不能晚于今天。");
+    }
+    let dates: string[];
     try {
-      for (const [label, b] of [
-        ["新娘", bride],
-        ["新郎", groom],
-      ] as const) {
-        try {
-          if (birthday(b).getSolar().toYmd() > now)
-            throw Error("生日不能晚于今天。");
-        } catch (err) {
-          throw Error(label + "：" + (err as Error).message);
-        }
-      }
-      let dates: string[];
       if (mode === "指定日期") {
-        const w = intervals(list);
-        if (w.length > 100) throw Error("指定日期最多填写 100 项。");
-        dates = [...new Set(w.flatMap((x) => dateRange(x.start, x.end)))];
+        const windows = intervals(list);
+        if (windows.length > 100) throw Error("指定日期最多选择 100 项。");
+        dates = [...new Set(windows.flatMap((w) => dateRange(w.start, w.end)))];
         if (!dates.length || dates.length > 731)
-          throw Error("请填写 1 至 731 个候选日期。");
+          throw Error("请选择 1 至 731 个候选日期。");
       } else dates = dateRange(start, end);
+    } catch (err) {
+      return fail("dates", (err as Error).message);
+    }
+    if (settings.levels.week !== "off" && !settings.weekdays.length) {
+      setError({
+        field: "week",
+        message: "请至少选中一周中的一天，或将婚礼星期设为「不考虑」。",
+      });
+      openSettings({ group: rules.week[1], id: "week" });
+      return;
+    }
+    setError(undefined);
+    setBusy(true);
+    try {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
       const data = calculate(dates, bride, groom, settings);
       setResults(dateReport(data));
       window.scrollTo(0, 0);
-    } catch (e) {
-      setError((e as Error).message);
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>("#results h1")
+          ?.focus({ preventScroll: true }),
+      );
+    } catch (err) {
+      fail("form", (err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -212,254 +244,223 @@ export default function Planner({ now }: { now: string }) {
   const count = (l: string) =>
     active.filter((id) => settings.levels[id] === l).length +
     settings.schedules.filter((x) => x.level === l).length;
-  const openSettings = () => {
-    setAdvanced(true);
-    requestAnimationFrame(() =>
-      document
-        .getElementById("settings")
-        ?.scrollIntoView({ block: "start", behavior: "smooth" }),
-    );
-  };
   return (
-    <>
-      <header class="site-head">
-        <div class="wrap header-inner">
-          <a class="brand" href="#calculator" onClick={() => help(false)}>
-            <span class="seal" aria-hidden="true">
-              囍
-            </span>
-            <span>婚期计算</span>
-          </a>
-          <nav>
-            <a
-              aria-current={!guide ? "page" : undefined}
-              href="#calculator"
-              onClick={() => help(false)}
-            >
-              婚期测算
-            </a>
-            <a
-              aria-current={guide ? "page" : undefined}
-              href="#guide"
-              onClick={() => help(true)}
-            >
-              规则说明
-            </a>
-          </nav>
-        </div>
-      </header>
-      <main class="wrap">
-        {guide ? (
-          <Guide close={() => help(false)} />
-        ) : results ? (
+    <main class="wrap" id="calculator">
+      {guide && (
+        <Guide
+          close={() => {
+            location.hash = "calculator";
+          }}
+        />
+      )}
+      <div hidden={guide}>
+        {results ? (
           <Results
             report={results}
             initialDate={remember}
-            modify={(a, d) => {
-              setRemember(d || "");
+            modify={(options) => {
+              setRemember(options?.date ?? "");
               setResults(null);
-              if (a) openSettings();
+              if (options?.rules) openSettings(options.target);
               else window.scrollTo(0, 0);
             }}
           />
         ) : (
-          <>
-            <div class="intro">
-              <h1>婚期计算</h1>
-              <p>结合两人生辰与家庭安排，选出合适的婚礼日期。</p>
-            </div>
-            <div class="workspace">
-              <form class="panel planner" onSubmit={submit}>
+          <div class="workspace">
+            <h1 class="visually-hidden">
+              婚期计算器 · 按新人生日和家庭档期筛选结婚日期
+            </h1>
+            <form
+              class="panel planner"
+              aria-label="婚期测算"
+              onSubmit={submit}
+              aria-busy={busy}
+              inert={busy}
+            >
+              <div class="section-title">
+                <span class="section-icon">
+                  <Icon name="people" />
+                </span>
+                <h2>新人生日</h2>
+              </div>
+              <div class="birth-grid">
+                <BirthField
+                  label="新娘"
+                  birth={bride}
+                  error={error?.field === "bride" ? error.message : undefined}
+                  onChange={(b) => {
+                    setBride(b);
+                    if (error?.field === "bride") setError(undefined);
+                  }}
+                  max={now}
+                />
+                <BirthField
+                  label="新郎"
+                  birth={groom}
+                  error={error?.field === "groom" ? error.message : undefined}
+                  onChange={(b) => {
+                    setGroom(b);
+                    if (error?.field === "groom") setError(undefined);
+                  }}
+                  max={now}
+                />
+              </div>
+              <section class="form-section">
                 <div class="section-title">
                   <span class="section-icon">
-                    <Icon name="people" />
+                    <Icon name="calendar" />
                   </span>
-                  <div>
-                    <h2>新人资料</h2>
-                    <p>按公历或农历填写双方生日。</p>
-                  </div>
+                  <h2>婚期范围</h2>
                 </div>
-                <div class="birth-grid">
-                  <BirthField
-                    label="新娘"
-                    birth={bride}
-                    onChange={setBride}
-                    max={now}
-                  />
-                  <BirthField
-                    label="新郎"
-                    birth={groom}
-                    onChange={setGroom}
-                    max={now}
+                <div class="modes">
+                  <Segments
+                    label="婚期范围"
+                    options={modes}
+                    value={mode}
+                    set={changeMode}
                   />
                 </div>
-                <section class="form-section">
-                  <div class="section-title">
-                    <span class="section-icon">
-                      <Icon name="calendar" />
-                    </span>
-                    <div>
-                      <h2>意向婚期</h2>
-                      <p>选择计划举办婚礼的时间范围。</p>
-                    </div>
-                  </div>
-                  <div class="modes">
-                    {[
-                      "未来半年",
-                      "未来一年",
-                      "选择月份",
-                      "自定区间",
-                      "指定日期",
-                    ].map((m) => (
-                      <button
-                        type="button"
-                        aria-pressed={mode === m}
-                        onClick={() => changeMode(m)}
-                      >
-                        {m}
-                      </button>
-                    ))}
-                  </div>
-                  {mode === "指定日期" ? (
-                    <label>
-                      候选日期
-                      <input
-                        required
-                        placeholder="如 2027-05-01，2027-05-08"
-                        value={list}
-                        onInput={(e) => setList(e.currentTarget.value)}
-                      />
-                    </label>
-                  ) : mode === "选择月份" ? (
-                    <label>
-                      举办月份
-                      <input
-                        type="month"
-                        required
-                        min="1900-01"
-                        max="2100-12"
-                        value={start.slice(0, 7)}
-                        onInput={(e) => {
-                          const v = e.currentTarget.value;
-                          setStart(v ? v + "-01" : "");
-                          setEnd(
-                            v
-                              ? solar(v + "-01")
-                                  .nextMonth(1)
-                                  .next(-1)
-                                  .toYmd()
-                              : "",
-                          );
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    <div class="date-range">
-                      <label>
-                        开始日期
-                        <input
-                          type="date"
-                          required
-                          value={start}
-                          onInput={(e) => {
-                            setStart(e.currentTarget.value);
-                            setMode("自定区间");
-                          }}
-                        />
-                      </label>
-                      <span>至</span>
-                      <label>
-                        结束日期
-                        <input
-                          type="date"
-                          required
-                          min={start}
-                          value={end}
-                          onInput={(e) => {
-                            setEnd(e.currentTarget.value);
-                            setMode("自定区间");
-                          }}
-                        />
-                      </label>
-                    </div>
-                  )}
-                </section>
-                <section class="settings" id="settings">
-                  <button
-                    class="settings-toggle"
-                    type="button"
-                    aria-expanded={advanced}
-                    onClick={() => setAdvanced(!advanced)}
-                  >
-                    <Icon name="tune" />
-                    <span>
-                      <strong>规则与家庭安排</strong>
-                      <small>
-                        已启用 {count("must")} 项必须条件 · {count("prefer")}{" "}
-                        项偏好
-                      </small>
-                    </span>
-                    <span class="toggle-action">
-                      {advanced ? "收起" : "调整"}{" "}
-                      <Icon name="chevron" size={15} />
-                    </span>
-                  </button>
-                  {advanced && (
-                    <SettingsForm
-                      key={mode === "指定日期" ? list : start + end}
-                      s={settings}
-                      update={update}
-                      note={notes}
-                      setNote={setNotes}
-                      range={mode === "指定日期" ? list : start + " 至 " + end}
+                {mode === "指定日期" ? (
+                  <div class="specified">
+                    候选日期
+                    <DateListField
+                      label="候选日期"
+                      start={start}
+                      value={list}
+                      set={(value) => {
+                        setList(value);
+                        if (error?.field === "dates") setError(undefined);
+                      }}
                     />
-                  )}
-                </section>
-                {error && (
-                  <p class="error" role="alert">
-                    {error}
+                  </div>
+                ) : mode === "选月份" ? (
+                  <DateField
+                    label="举办月份"
+                    monthOnly
+                    value={start}
+                    set={setMonth}
+                  />
+                ) : (
+                  <div class="date-range">
+                    <DateField
+                      label="开始日期"
+                      value={ready ? start : ""}
+                      set={(day) =>
+                        changeRange({ start: day, end: day > end ? day : end })
+                      }
+                    />
+                    <span>至</span>
+                    <DateField
+                      label="结束日期"
+                      min={start}
+                      value={ready ? end : ""}
+                      set={(day) => changeRange({ start, end: day })}
+                    />
+                  </div>
+                )}
+                {error?.field === "dates" && (
+                  <p class="error" role="alert" id="form-error" tabIndex={-1}>
+                    {error.message}
                   </p>
                 )}
-                <button class="primary calc" disabled={busy}>
-                  {busy ? "正在核对日期…" : "查看候选婚期"}
+              </section>
+              <section
+                class="settings"
+                id="settings"
+                aria-label="规则与家庭安排"
+              >
+                <button
+                  class="settings-toggle"
+                  type="button"
+                  aria-expanded={advanced}
+                  onClick={() => setAdvanced(!advanced)}
+                >
+                  <Icon name="tune" />
+                  <span class="settings-heading">
+                    <strong>规则与家庭安排</strong>
+                    <small>
+                      {count("must")} 项必须满足 · {count("prefer")} 项偏好
+                    </small>
+                  </span>
+                  <span class="toggle-action">
+                    {advanced ? "收起" : "展开"}{" "}
+                    <Icon name="chevron" size={15} />
+                  </span>
+                </button>
+                {advanced && (
+                  <SettingsForm
+                    s={settings}
+                    update={(next) => {
+                      update(next);
+                      if (
+                        error?.field === "week" &&
+                        (next.weekdays.length || next.levels.week === "off")
+                      )
+                        setError(undefined);
+                    }}
+                    start={start}
+                    weekError={
+                      error?.field === "week" ? error.message : undefined
+                    }
+                  />
+                )}
+              </section>
+              {error?.field === "form" && (
+                <p class="error" role="alert" id="form-error" tabIndex={-1}>
+                  {error.message}
+                </p>
+              )}
+              <div class="calc-action">
+                <button
+                  type="submit"
+                  class="primary calc"
+                  disabled={busy || !ready}
+                >
+                  {busy ? "正在核对日期…" : "开始测算"}
                   <Icon name="arrow" size={18} />
                 </button>
-              </form>
-              <aside>
+              </div>
+            </form>
+            <aside>
+              {ready ? (
                 <Almanac now={now} />
-                <section class="side-rules">
-                  <div class="title-row">
-                    <h2>本次择日依据</h2>
-                    <Icon name="tune" size={17} />
-                  </div>
-                  {(["yi", "clash", "month", "week"] as const).map((id) => (
-                    <div>
-                      <span>{rules[id][0]}</span>
-                      <b
-                        class={settings.levels[id] === "must" ? "required" : ""}
-                      >
-                        {levels[settings.levels[id]]}
-                      </b>
-                    </div>
-                  ))}
-                  <button class="text-button" onClick={openSettings}>
-                    查看全部规则 <Icon name="arrow" size={14} />
-                  </button>
-                </section>
-              </aside>
-            </div>
-          </>
+              ) : (
+                <div class="almanac placeholder-day" aria-hidden="true" />
+              )}
+              <section class="side-rules">
+                <div class="title-row">
+                  <h2>如何筛选日期</h2>
+                  <Icon name="tune" size={17} />
+                </div>
+                <div>
+                  <b class="required">{levels.must}</b>
+                  <span>排除不符合的日期</span>
+                </div>
+                <div>
+                  <b>{levels.prefer}</b>
+                  <span>用于评分和排序</span>
+                </div>
+                <div>
+                  <b>未启用</b>
+                  <span>不参与筛选和评分</span>
+                </div>
+                <button class="text-button" onClick={() => openSettings()}>
+                  调整择日规则 <Icon name="arrow" size={14} />
+                </button>
+              </section>
+              <section class="side-rules reference">
+                <h2>婚期怎么选？</h2>
+                <p>
+                  先确定可用档期，再按公历或农历生日核对生肖和行嫁月。选出两天，即可逐项对比。生日只在本机处理。
+                </p>
+                <a href="/wedding-dates/2027/" target="_blank" rel="noopener">
+                  2027 年周末宜嫁娶日期表 <Icon name="arrow" size={14} />
+                </a>
+              </section>
+            </aside>
+          </div>
         )}
-      </main>
-      <footer class="wrap">
-        <span>婚期计算</span>
-        <span>结果按所选民俗规则与家庭安排生成，供商定婚期参考。</span>
-        <nav class="service-links" aria-label="服务信息">
-          {Object.entries(servicePages).map(([path, label]) => (
-            <a href={`/${path}`} key={path}>{label}</a>
-          ))}
-        </nav>
-      </footer>
-    </>
+      </div>
+    </main>
   );
 }

@@ -1,4 +1,6 @@
-import { useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { evidence } from "./evidence";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   levels,
   recommendation,
@@ -10,23 +12,11 @@ import {
   type Status,
   type Row,
 } from "./calendar";
-import { askAnalysis, type Comparison } from "./analysis";
-import { Icon } from "./Fields";
+import { Choice, Check } from "./Controls";
+import { Icon } from "./Icon";
 const statuses: Status[] = ["可推荐", "待核对", "已排除"];
 const color = (status: Status) =>
   ["good", "pending", "excluded"][statuses.indexOf(status)];
-function explainChoice(left: Row, right: Row, dates: string[]) {
-  if (left.value === null || right.value === null)
-    return "这项资料尚未核对完整，补齐后再确定档期。";
-  if (left.value === right.value)
-    return left.detail === right.detail
-      ? "两天在这一项上的结论相同。"
-      : "两天在这项要求下并列，可按家庭安排取舍。";
-  const stronger = left.value > right.value ? 0 : 1;
-  return left.level === "must"
-    ? dates[1 - stronger] + " 未通过这项必须条件。"
-    : "如果更看重这项偏好，" + dates[stronger] + " 更合适。";
-}
 export function MonthGrid({
   month,
   days,
@@ -68,215 +58,230 @@ export function MonthGrid({
     </div>
   );
 }
-function Compare({
-  a,
-  b,
-  close,
-}: {
-  a: Candidate;
-  b: Candidate;
-  close: () => void;
-}) {
-  const [focus, setFocus] = useState<string[]>([]),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const facts = a.rows.flatMap((r, i) =>
-    r.level === "off"
-      ? []
-      : [
-          {
-            id: r.id,
-            label: r.label,
-            level: levels[r.level],
-            a: verdict(r) + " · " + r.detail,
-            b: verdict(b.rows[i]) + " · " + b.rows[i].detail,
-          },
-        ],
-  );
-  const comparison: Comparison = {
-    dates: [a, b].map(({ date, status, score }) => ({ date, status, score })),
-    facts,
-  };
+function Compare({ a, b }: { a: Candidate; b: Candidate }) {
+  const facts = a.rows
+    .map((row, i) => [row, b.rows[i]] as const)
+    .filter(([row]) => row.level !== "off");
   const pair = recommendation([a, b]);
-  const table = (same: boolean) => (
+  const different = facts.filter(([x, y]) => x.value !== y.value);
+  const same = facts.filter(([x, y]) => x.value === y.value);
+  const table = (rows: typeof facts) => (
     <table class="compare-table">
       <thead>
         <tr>
-          <th>核对项</th>
-          <th>{a.date}</th>
-          <th>{b.date}</th>
+          <th scope="col">核对项</th>
+          {[a, b].map((day) => (
+            <th scope="col">
+              {day.date}
+              <small>周{"日一二三四五六"[day.week]}</small>
+            </th>
+          ))}
         </tr>
       </thead>
       <tbody>
-        {facts
-          .filter((f) => (f.a === f.b) === same)
-          .map((f) => (
-            <tr>
-              <th>
-                {f.label}
-                <small>{f.level}</small>
-              </th>
-              <td>{f.a}</td>
-              <td>{f.b}</td>
-            </tr>
-          ))}
+        {rows.map((pair) => (
+          <tr>
+            <th scope="row">
+              {pair[0].label}
+              <small>{levels[pair[0].level]}</small>
+            </th>
+            {pair.map((row) => (
+              <td>
+                <b class={row.value === 1 ? "good" : "pending"}>
+                  {verdict(row)}
+                </b>
+                <small>{row.detail}</small>
+              </td>
+            ))}
+          </tr>
+        ))}
       </tbody>
     </table>
   );
   return (
-    <section class="panel comparison">
-      <div class="title-row">
-        <h2>两日比较</h2>
-        <button onClick={close}>关闭比较</button>
+    <section class="comparison">
+      <div class="pair-scores">
+        {[a, b].map((day) => (
+          <div class={day.date === pair.recommendedDate ? "preferred" : ""}>
+            <strong>{day.date}</strong>
+            <small>
+              {day.score === null ? scoreLabel(day) : day.score + " 分"}
+            </small>
+          </div>
+        ))}
       </div>
-      <p>
-        {a.date}（{a.status} · {scoreLabel(a)}） 与 {b.date}（{b.status} ·{" "}
-        {scoreLabel(b)}）
-      </p>
       <p>
         {pair.recommendedDate
           ? (pair.tiedDates.length > 1
-              ? "两日同分，按日期先后首列 "
-              : "这两天中更推荐 ") + pair.recommendedDate
+              ? "两天同分，优先展示较早的 "
+              : "更推荐 ") + dateText(pair.recommendedDate)
           : "这两天暂时都不能列为首选。"}
       </p>
-      {facts.some((f) => f.a !== f.b) ? (
-        table(false)
-      ) : (
-        <p>两天已启用的规则明细相同。</p>
+      {different.length ? table(different) : <p>两天的规则匹配情况相同。</p>}
+      {same.length > 0 && (
+        <details>
+          <summary>匹配情况相同的规则 · {same.length} 项</summary>
+          {table(same)}
+        </details>
       )}
-      <details>
-        <summary>相同项 · {facts.filter((f) => f.a === f.b).length}</summary>
-        {table(true)}
-      </details>
-      <button
-        class="secondary"
-        disabled={busy || !facts.length}
-        onClick={async () => {
-          setBusy(true);
-          setError("");
-          try {
-            const r = await askAnalysis<{ focus: string[] }>({
-              mode: "compare",
-              comparison,
-            });
-            setFocus(r.focus);
-          } catch (e) {
-            setError((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Icon name="spark" size={16} />
-        {busy ? "正在比较…" : "请 AI 分析这两天"}
-      </button>
-      <div aria-live="polite">
-        {error}
-        {focus.length > 0 && (
-          <div class="ai-advice">
-            <h3>DeepSeek 建议重点比较</h3>
-            {focus.map((id) => {
-              const f = facts.find((x) => x.id === id)!;
-              const index = a.rows.findIndex((x) => x.id === id);
-              return (
-                <p>
-                  <strong>
-                    {f.label} · {f.level}
-                  </strong>
-                  <br />
-                  {f.a === f.b
-                    ? "两天均为：" + f.a
-                    : a.date +
-                      "：" +
-                      f.a +
-                      "。" +
-                      b.date +
-                      "：" +
-                      f.b +
-                      "。"}{" "}
-                  {explainChoice(a.rows[index], b.rows[index], [
-                    a.date,
-                    b.date,
-                  ])}
-                </p>
-              );
-            })}
-          </div>
-        )}
-      </div>
     </section>
   );
 }
+function ScoreRing({ score }: { score: number | null }) {
+  if (score === null) return null;
+  return (
+    <div
+      class="score-ring"
+      role="img"
+      aria-label={"匹配分 " + score + " / 100"}
+    >
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="46" />
+        <circle
+          cx="50"
+          cy="50"
+          r="46"
+          pathLength="100"
+          stroke-dasharray={score + " 100"}
+        />
+      </svg>
+      <strong>{score}</strong>匹配分
+    </div>
+  );
+}
+
+function RuleDetails({ title, rows }: { title: string; rows: Row[] }) {
+  if (!rows.length) return null;
+  const matched = rows.filter((r) => r.value === 1);
+  const attention = rows.filter((r) => r.value !== 1);
+  const missing = attention.filter((r) => r.value === null).length;
+  return (
+    <details class="rule-details" open>
+      <summary>
+        <Icon name="chevron" size={18} />
+        {title}
+        <span>
+          {matched.length} / {rows.length} 项符合
+          {missing > 0 && " · " + missing + " 项待补"}
+        </span>
+      </summary>
+      <ul>
+        {[...attention, ...matched].map((r) => {
+          const state =
+            r.value === 1
+              ? "pass"
+              : r.value === null
+                ? "missing"
+                : r.level === "must"
+                  ? "fail"
+                  : "partial";
+          return (
+            <li class={"check-row " + state} key={r.id}>
+              <span>{r.label}</span>
+              <small>{r.detail}</small>
+              <b>
+                {state === "pass" && <Icon name="check" size={15} />}
+                {verdict(r)}
+              </b>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 function Checklist({ day, modify }: { day: Candidate; modify: () => void }) {
-  function row(r: Row) {
-    return (
-      <div class="check-row">
-        <div>
-          <strong>{r.label}</strong>
-          <small>{r.level === "off" ? "本次未纳入" : r.detail}</small>
-        </div>
-        <div class="row-state">
-          <span>{levels[r.level]}</span>
-          <b
-            class={
-              r.level === "off"
-                ? "excluded"
-                : r.value === null
-                  ? "pending"
-                  : r.value === 1
-                    ? "good"
-                    : "excluded"
-            }
-          >
-            {verdict(r)}
-          </b>
-        </div>
-      </div>
-    );
-  }
+  const must = day.rows.filter((r) => r.level === "must");
+  const prefs = day.rows.filter((r) => r.level === "prefer");
+  const inactive = day.rows.filter((r) => r.level === "off");
+  const facts = evidence(day);
   return (
     <div class="checklist">
-      {day.score !== null && (
-        <div class="breakdown">
-          <strong>整体匹配分 · {scoreLabel(day)}</strong>
-          {day.breakdown.map((g) => (
-            <div>
-              <span>{g.group}</span>
-              <meter
-                min="0"
-                max="100"
-                value={g.points}
-                aria-label={g.group + "匹配率"}
-              />
-              <small>
-                {Math.round(g.points)}% · {g.checked} 项
-              </small>
+      {day.score !== null ? (
+        <div class="detail-score">
+          <ScoreRing score={day.score} />
+          {day.breakdown.length ? (
+            <div class="breakdown" role="group" aria-label="各组偏好匹配率">
+              {day.breakdown.map((g) => (
+                <div key={g.group}>
+                  <span>{g.group}</span>
+                  <span class="rate-track" aria-hidden="true">
+                    <span style={{ width: g.points + "%" }} />
+                  </span>
+                  <b>{Math.round(g.points)}%</b>
+                  <small>{g.checked} 项</small>
+                </div>
+              ))}
             </div>
-          ))}
-          <small>
-            {day.breakdown.length
-              ? "各组先取组内平均，再按组等权计算总分。缺资料的偏好留待补充。"
-              : "已满足全部必须条件，本次未启用偏好。"}
-          </small>
+          ) : (
+            <p>全部必须条件均符合，本次未启用偏好。</p>
+          )}
+        </div>
+      ) : (
+        <div class={"detail-message " + color(day.status)}>
+          <strong>{scoreLabel(day)}</strong>
+          <p>
+            {day.status === "已排除"
+              ? "未满足必须条件，" + facts.blocked.join("、") + "。"
+              : day.status === "待核对"
+                ? "必须条件缺少资料，暂时无法推荐这一天。"
+                : prefs.length
+                  ? "所选偏好都缺少资料，暂时无法计算匹配分。"
+                  : "本次未启用筛选规则。"}
+          </p>
         </div>
       )}
-      {day.rows.filter((r) => r.level !== "off").map(row)}
-      {day.rows.some((r) => r.level !== "off" && r.value === null) && (
-        <button class="text-button" onClick={modify}>
-          补充资料
-        </button>
+      {facts.missing.length > 0 && (
+        <div class="missing-fields">
+          <span>待补资料 · {facts.missing.join("、")}</span>
+          <button type="button" class="text-button" onClick={modify}>
+            去补充
+            <Icon name="right" size={15} />
+          </button>
+        </div>
       )}
-      <details>
-        <summary>未启用项目及当天黄历</summary>
-        {day.rows.filter((r) => r.level === "off").map(row)}
-        <p>
-          宜　{day.yi.join("、")}
-          <br />
-          忌　{day.ji.join("、")}
-        </p>
-        <small>历法来源 · lunar-typescript 1.8.6</small>
-      </details>
+      <RuleDetails title="必须条件" rows={must} />
+      <RuleDetails title="日期偏好" rows={prefs} />
+      <div class="detail-extras">
+        {day.score !== null && day.breakdown.length > 0 && (
+          <details>
+            <summary>
+              <Icon name="chevron" size={16} />
+              匹配分怎么算
+            </summary>
+            <p>
+              必须条件用于筛选日期。偏好按组评分，符合计 1 分，部分符合计 0.5
+              分，不符合计 0
+              分，缺资料的项目暂不参与。各组匹配率取平均后四舍五入，得到总分。
+            </p>
+          </details>
+        )}
+        {inactive.length > 0 && (
+          <details>
+            <summary>
+              <Icon name="chevron" size={16} />
+              未启用规则 · {inactive.length} 项
+            </summary>
+            <p>{inactive.map((r) => r.label).join("、")}</p>
+          </details>
+        )}
+        <details>
+          <summary>
+            <Icon name="chevron" size={16} />
+            当日黄历
+          </summary>
+          <p class="almanac-line">
+            <b class="good">宜</b>
+            {day.yi.join("、")}
+          </p>
+          <p class="almanac-line">
+            <b>忌</b>
+            {day.ji.join("、")}
+          </p>
+          <small>历法来源 · lunar-typescript 1.8.6</small>
+        </details>
+      </div>
     </div>
   );
 }
@@ -314,255 +319,438 @@ function describeConflict(days: Candidate[]) {
   }
   return "";
 }
-function coverage(day: Candidate) {
-  const must = day.rows.filter((row) => row.level === "must");
-  const missing = day.rows.filter(
-    (row) => row.level !== "off" && row.value === null,
-  );
-  const prefs = day.rows.filter(
-    (row) => row.level === "prefer" && row.value !== null,
-  );
+function ResultDialog({
+  title,
+  day,
+  close,
+  children,
+}: {
+  title: string;
+  day?: Candidate;
+  close: () => void;
+  children: ComponentChildren;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    ref.current?.showModal();
+  }, []);
   return (
-    "必须项 " +
-    must.filter((row) => row.value === 1).length +
-    "/" +
-    must.length +
-    " 符合 · 已核对偏好 " +
-    prefs.filter((row) => row.value === 1).length +
-    "/" +
-    prefs.length +
-    " 符合" +
-    (missing.length ? " · " + missing.length + " 项待补" : "")
+    <dialog
+      ref={ref}
+      class="result-dialog"
+      aria-labelledby="dialog-title"
+      {...{ closedby: "any" }}
+      onClose={close}
+    >
+      <div class="title-row">
+        <div>
+          <h1 id="dialog-title">
+            {title}
+            {day && (
+              <span class={"detail-status " + color(day.status)}>
+                {day.status}
+              </span>
+            )}
+          </h1>
+          {day && (
+            <small>
+              星期{"日一二三四五六"[day.week]} · 农历{day.lunar}
+            </small>
+          )}
+        </div>
+        <form method="dialog">
+          <button autofocus aria-label="关闭">
+            <Icon name="close" />
+          </button>
+        </form>
+      </div>
+      {children}
+    </dialog>
   );
 }
+
+function dateText(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  return year + "年" + month + "月" + day + "日";
+}
+
+function DayNotes({
+  facts,
+  compact = false,
+}: {
+  facts: ReturnType<typeof evidence>;
+  compact?: boolean;
+}) {
+  const notes = [
+    ["排除原因", facts.blocked],
+    ["待补", facts.missing],
+    ["需留意", facts.tradeoffs],
+  ] as const;
+  return (
+    <>
+      {notes.map(([label, items], index) => {
+        if (
+          !items.length ||
+          (compact &&
+            index === 2 &&
+            (facts.blocked.length || facts.missing.length))
+        )
+          return null;
+        const count = 2;
+        return (
+          <p class={"day-note " + (index === 0 ? "blocked" : "")}>
+            <b>{label}</b>
+            {items.slice(0, count).join("、")}
+            {items.length > count && "等 " + items.length + " 项"}
+          </p>
+        );
+      })}
+    </>
+  );
+}
+
+function DateCard({
+  day,
+  featured,
+  tied,
+  open,
+  chosen,
+  toggle,
+}: {
+  day: Candidate;
+  featured: boolean;
+  tied: number;
+  open: () => void;
+  chosen: boolean;
+  toggle?: (checked: boolean) => void;
+}) {
+  const facts = evidence(day);
+  const subtitle = "周" + "日一二三四五六"[day.week] + " · 农历" + day.lunar;
+  const title = dateText(day.date);
+  return (
+    <article
+      class={"panel date-card " + (featured ? "best-date" : "alternative")}
+      aria-label={(featured ? "首选婚期 " : day.status + " ") + title}
+    >
+      <header>
+        <div class="card-date">
+          {featured && <span class="best-label">首选婚期</span>}
+          <h2>
+            <time dateTime={day.date}>{title}</time>
+          </h2>
+          <span>{subtitle}</span>
+        </div>
+        {featured ? (
+          <ScoreRing score={day.score} />
+        ) : day.score !== null ? (
+          <span class="card-score">
+            <strong>{day.score}</strong> 分
+          </span>
+        ) : (
+          <span class={"status-badge " + color(day.status)}>
+            {day.status === "可推荐" ? "暂无评分" : day.status}
+          </span>
+        )}
+      </header>
+      <div class="card-evidence">
+        {featured ? (
+          <>
+            <div class="reason-title">
+              <h3>推荐依据</h3>
+              {facts.must > 0 && (
+                <span>
+                  必须项 {facts.must}/{facts.must}
+                </span>
+              )}
+              {facts.checked > 0 && (
+                <span>
+                  偏好 {facts.matched}/{facts.checked}
+                </span>
+              )}
+            </div>
+            <ul class="reasons">
+              {facts.reasons.map((reason) => (
+                <li>
+                  <Icon name="check" size={16} />
+                  {reason}
+                </li>
+              ))}
+            </ul>
+            {tied > 1 && <small>{tied} 天并列最高分，优先展示较早的一天</small>}
+          </>
+        ) : day.status === "可推荐" && facts.highlights.length > 0 ? (
+          <ul class="highlights">
+            {facts.highlights.slice(0, 3).map((text) => (
+              <li>{text}</li>
+            ))}
+          </ul>
+        ) : null}
+        <DayNotes facts={facts} compact={!featured} />
+        {!featured &&
+          !facts.highlights.length &&
+          !facts.tradeoffs.length &&
+          !facts.blocked.length &&
+          !facts.missing.length && <small>本次未启用筛选规则</small>}
+      </div>
+      <footer>
+        <button
+          type="button"
+          class="text-button"
+          onClick={open}
+          aria-haspopup="dialog"
+          aria-label={"查看依据 " + title}
+        >
+          查看依据 <Icon name="right" size={15} />
+        </button>
+        {toggle && <Check label="对比" checked={chosen} onChange={toggle} />}
+      </footer>
+    </article>
+  );
+}
+
+function indexResults(report: WeddingReport) {
+  const days = report.dates;
+  const datesMap = new Map(days.map((d) => [d.date, d]));
+  const best = report.recommendedDate
+    ? datesMap.get(report.recommendedDate)
+    : undefined;
+  const byStatus: Record<Status, Candidate[]> = {
+    可推荐: [],
+    待核对: [],
+    已排除: [],
+  };
+  for (const day of days) {
+    if (day !== best) byStatus[day.status].push(day);
+  }
+  const counts = statuses.map(
+    (s) => byStatus[s].length + Number(best?.status === s),
+  );
+  const pending = byStatus["待核对"][0];
+  const ordered = [...datesMap.keys()].sort();
+  const months = [...new Set(ordered.map((d) => d.slice(0, 7)))];
+  const reasons = new Map<string, number>();
+  if (!counts[0] && !pending)
+    for (const d of days)
+      for (const r of d.rows)
+        if (r.level === "must" && r.value === 0)
+          reasons.set(r.label, (reasons.get(r.label) ?? 0) + 1);
+  return {
+    datesMap,
+    best,
+    counts,
+    ordered,
+    months,
+    byStatus,
+    pending,
+    reasons,
+  };
+}
+
+function missingRule(day?: Candidate) {
+  const missing = day?.rows.filter(
+    (row) => row.level !== "off" && row.value === null,
+  );
+  return missing?.find((row) => row.level === "must") ?? missing?.[0];
+}
+
 export function Results({
   report,
   modify,
   initialDate,
 }: {
   report: WeddingReport;
-  modify: (advanced?: boolean, date?: string) => void;
+  modify: (options?: { rules: true; target?: Row; date?: string }) => void;
   initialDate?: string;
 }) {
   const days = report.dates;
-  const first = days.find((x) => x.date === initialDate);
+  const {
+    datesMap,
+    best,
+    counts,
+    ordered,
+    months,
+    byStatus,
+    pending,
+    reasons,
+  } = useMemo(() => indexResults(report), [report]);
+  const first = initialDate ? datesMap.get(initialDate) : undefined;
   const [filter, setFilter] = useState<Status>(
-    first?.status ?? statuses.find((s) => days.some((d) => d.status === s))!,
+    (first && first !== best ? first.status : undefined) ??
+      statuses.find((s) => byStatus[s].length) ??
+      "可推荐",
   );
-  const [all, setAll] = useState(Boolean(first)),
-    [open, setOpen] = useState(first?.date ?? ""),
-    [selected, setSelected] = useState<string[]>([]),
-    [showCal, setShowCal] = useState(false);
-  const ordered = [...days].map((d) => d.date).sort(),
-    months = [...new Set(ordered.map((d) => d.slice(0, 7)))];
-  const [month, setMonth] = useState(months[0]);
-  const filtered = days.filter((d) => d.status === filter);
-  const counts = statuses.map((s) => days.filter((d) => d.status === s).length);
-  const reasons = new Map<string, number>();
-  for (const d of days)
-    for (const r of d.rows)
-      if (r.level === "must" && (r.value === null || r.value === 0))
-        reasons.set(r.label, (reasons.get(r.label) ?? 0) + 1);
-  const datesMap = new Map(days.map((d) => [d.date, d]));
-  const showDay = (d: Candidate) => {
-    setFilter(d.status);
-    setOpen(d.date);
-    setAll(true);
-  };
-  const summary = report;
-  const best = summary.recommendedDate
-    ? datesMap.get(summary.recommendedDate)
-    : undefined;
-  const conflict = counts[0] === 0 ? describeConflict(days) : "";
+  const [limit, setLimit] = useState(6);
+  const [open, setOpen] = useState<Candidate | undefined>(first);
+  const [selected, setSelected] = useState<Candidate[]>([]);
+  const [showCal, setShowCal] = useState(false);
+  const [month, setMonth] = useState(
+    (first ?? best)?.date.slice(0, 7) ?? months[0],
+  );
+  const filtered = byStatus[filter];
+  const card = (day: Candidate) => (
+    <DateCard
+      key={day.date}
+      day={day}
+      featured={day === best}
+      tied={report.tiedDates.length}
+      open={() => setOpen(day)}
+      chosen={selected.includes(day)}
+      toggle={
+        days.length === 1
+          ? undefined
+          : (checked) =>
+              setSelected(
+                checked
+                  ? [...selected, day]
+                  : selected.filter((d) => d !== day),
+              )
+      }
+    />
+  );
   return (
     <div class="results" id="results">
       <div class="result-heading">
         <div>
-          <h1>候选婚期</h1>
+          <h1 tabIndex={-1}>婚期推荐</h1>
           <p>
-            {ordered[0]} 至 {ordered.at(-1)} · 共核对 {days.length} 天
+            {ordered[0]}
+            {days.length > 1 && " 至 " + ordered.at(-1)} · 核对 {days.length} 天
+            {best && days.length > 1 && " · 推荐 " + counts[0] + " 天"}
           </p>
         </div>
-        <button class="secondary" onClick={() => modify()}>
+        <button onClick={() => modify()}>
+          <Icon name="tune" size={16} />
           修改条件
         </button>
       </div>
-      <section class="panel best-date" aria-label="整体推荐结果">
-        <div>
-          <h2>{best ? "最推荐的婚期" : "暂无首选日期"}</h2>
-          {best ? (
-            <>
-              <h3>
-                {best.date}{" "}
-                <small>
-                  周{"日一二三四五六"[best.week]} · 农历{best.lunar}
-                </small>
-              </h3>
-              <p>
-                {coverage(best)}。
-                {summary.tiedDates.length > 1
-                  ? "共有 " +
-                    summary.tiedDates.length +
-                    " 天并列最高分，优先展示较早的一天。"
-                  : "在通过全部必须条件的日期中，整体匹配分最高。"}
-              </p>
+      {best ? (
+        card(best)
+      ) : (
+        <section class="panel no-best">
+          <h2>
+            {counts[0]
+              ? "暂时无法评分"
+              : counts[1]
+                ? "还需补充资料"
+                : "没有符合全部必须条件的日期"}
+          </h2>
+          <p>
+            {counts[0]
+              ? "请启用筛选规则或补齐偏好资料，再比较日期。"
+              : pending
+                ? "有 " +
+                  counts[1] +
+                  " 天待核对，请补充" +
+                  pending.rows
+                    .filter((r) => r.level === "must" && r.value === null)
+                    .map((r) =>
+                      r.id === "parents" ? "父母生日" : r.label + "的日期",
+                    )
+                    .join("、") +
+                  "。"
+                : describeConflict(days) ||
+                  Array.from(reasons)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 3)
+                    .map(([label, n]) => "「" + label + "」排除 " + n + " 天")
+                    .join("，")}
+          </p>
+          <button
+            class="text-button"
+            onClick={() =>
+              modify({ rules: true, target: missingRule(pending ?? days[0]) })
+            }
+          >
+            调整或补充条件 <Icon name="arrow" size={16} />
+          </button>
+        </section>
+      )}
+      {days.length > 1 && (
+        <div class="result-tools">
+          <div class="filters" role="group" aria-label="按核对结果筛选">
+            {statuses.map((s) => (
               <button
-                class="text-button"
+                aria-pressed={s === filter}
                 onClick={() => {
-                  showDay(best);
-                  requestAnimationFrame(() =>
-                    document
-                      .getElementById("day-" + best.date)
-                      ?.scrollIntoView({ block: "start" }),
-                  );
+                  setFilter(s);
+                  setLimit(6);
                 }}
               >
-                查看首选依据
+                <i class={color(s)} />
+                {s === "可推荐" && best ? "其他推荐" : s}
+                <b>{byStatus[s].length}</b>
               </button>
-            </>
-          ) : (
-            <p>
-              {counts[0]
-                ? "启用可核对的规则或补充偏好资料后，可比较得分。"
-                : "补齐资料或调整必须条件后重新计算。"}
-            </p>
-          )}
-        </div>
-        {best && (
-          <div class="overall-score">
-            <strong>{best.score}</strong>
-            <span>/ 100 分</span>
+            ))}
           </div>
-        )}
-      </section>
-      <section class="panel">
-        <h2>筛选结果</h2>
-        <div
-          class="bar"
-          role="img"
-          aria-label={statuses.map((s, i) => s + counts[i] + "天").join("，")}
-        >
-          {counts.map(
-            (n, i) =>
-              n > 0 && <i class={color(statuses[i])} style={{ flex: n }} />,
-          )}
-        </div>
-        <div class="filters">
-          {statuses.map((s, i) => (
-            <button
-              aria-pressed={s === filter}
-              onClick={() => {
-                setFilter(s);
-                setAll(false);
-                setOpen("");
-              }}
-            >
-              <i class={color(s)} />
-              {s} <b>{counts[i]}</b>
-            </button>
-          ))}
-        </div>
-        {!counts[0] && (
-          <div class="notice">
-            当前没有通过全部必须条件的日期。
-            {conflict ||
-              Array.from(reasons)
-                .sort((a, b) => b[1] - a[1])
-                .map(([label, n]) => label + "涉及 " + n + " 天")
-                .join("；")}{" "}
-            <button onClick={() => modify(true)}>调整或补充</button>
-          </div>
-        )}
-      </section>
-      <section class="panel">
-        <div class="title-row">
-          <h2>{filter}日期</h2>
-          <button onClick={() => setShowCal(!showCal)}>
-            <Icon name="calendar" size={15} />
+          <button
+            class="calendar-switch"
+            aria-label={showCal ? "收起月历" : "按月查看"}
+            aria-expanded={showCal}
+            onClick={() => setShowCal(!showCal)}
+          >
+            <Icon name="calendar" size={16} />
             {showCal ? "收起月历" : "按月查看"}
           </button>
         </div>
-        {showCal && (
-          <div class="results-calendar">
-            <select
-              aria-label="月历月份"
-              value={month}
-              onChange={(e) => setMonth(e.currentTarget.value)}
-            >
-              {months.map((m) => (
-                <option>{m}</option>
-              ))}
-            </select>
-            <MonthGrid month={month} days={datesMap} pick={showDay} />
-          </div>
-        )}
-        {filtered.length === 0 && <p>当前没有此类日期。</p>}
-        {(all ? filtered : filtered.slice(0, 3)).map((day) => (
-          <article class="day" id={"day-" + day.date}>
-            <div class="day-header">
-              <div>
-                <h3>
-                  {day.date} <small>周{"日一二三四五六"[day.week]}</small>
-                </h3>
-                <small>
-                  农历{day.lunar} · {day.status}
-                </small>
-                <strong class="score-text">
-                  {scoreLabel(day)}
-                  {best?.date === day.date ? " · 首选" : ""}
-                </strong>
-                <small>{coverage(day)}</small>
-              </div>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(day.date)}
-                  disabled={
-                    selected.length >= 2 && !selected.includes(day.date)
-                  }
-                  onChange={(e) =>
-                    setSelected(
-                      e.currentTarget.checked
-                        ? [...selected, day.date]
-                        : selected.filter((d) => d !== day.date),
-                    )
-                  }
-                />
-                对比
-              </label>
-            </div>
-            <button
-              class="text-button"
-              aria-expanded={open === day.date}
-              onClick={() => setOpen(open === day.date ? "" : day.date)}
-            >
-              {open === day.date ? "收起" : "查看"}规则依据{" "}
-              <Icon name="chevron" size={14} />
-            </button>
-            {open === day.date && (
-              <Checklist day={day} modify={() => modify(true, day.date)} />
-            )}
-          </article>
-        ))}
-        {!all && filtered.length > 3 && (
-          <button class="secondary" onClick={() => setAll(true)}>
-            查看全部 {filtered.length} 天
-          </button>
-        )}
-      </section>
+      )}
+      {showCal && (
+        <section class="panel results-calendar">
+          <Choice
+            label="月历月份"
+            value={month}
+            options={months}
+            set={setMonth}
+          />
+          <MonthGrid month={month} days={datesMap} pick={setOpen} />
+        </section>
+      )}
+      {filtered.length ? (
+        <div class="day-grid">{filtered.slice(0, limit).map(card)}</div>
+      ) : (
+        days.length > 1 && (
+          <p class="panel empty-list">
+            {filter === "可推荐" && best
+              ? "本次只有首选日期符合全部必须条件。"
+              : "当前没有" + filter + "的日期。"}
+          </p>
+        )
+      )}
+      {filtered.length > limit && (
+        <button class="load-dates" onClick={() => setLimit(limit + 12)}>
+          查看更多日期 · 还剩 {filtered.length - limit} 天{" "}
+          <Icon name="chevron" size={16} />
+        </button>
+      )}
       {selected.length === 1 && (
-        <p role="status">
-          已选 {selected[0]}，再选一天即可比较。{" "}
-          <button onClick={() => setSelected([])}>清除</button>
-        </p>
+        <div class="compare-hint" role="status">
+          已选 {selected[0].date}，再选一天对比
+          <button class="text-button" onClick={() => setSelected([])}>
+            取消
+          </button>
+        </div>
+      )}
+      {open && (
+        <ResultDialog
+          title={dateText(open.date)}
+          day={open}
+          close={() => setOpen(undefined)}
+        >
+          <Checklist
+            day={open}
+            modify={() =>
+              modify({
+                rules: true,
+                date: open.date,
+                target: missingRule(open),
+              })
+            }
+          />
+        </ResultDialog>
       )}
       {selected.length === 2 && (
-        <Compare
-          key={selected.join(",")}
-          a={datesMap.get(selected[0])!}
-          b={datesMap.get(selected[1])!}
-          close={() => setSelected([])}
-        />
+        <ResultDialog title="两日对比" close={() => setSelected([])}>
+          <Compare a={selected[0]} b={selected[1]} />
+        </ResultDialog>
       )}
     </div>
   );

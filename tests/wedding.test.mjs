@@ -8,6 +8,7 @@ import {
   scoreLabel,
   initialSettings,
   intervals,
+  selectDates,
 } from "../src/wedding/calendar.ts";
 
 const bride = { kind: "公历", value: "1994-05-12", leap: false };
@@ -278,4 +279,60 @@ test("全年逐日核对黄历宜忌、不将、建除、生肖日冲与两种�
       observed.add(key + row[key]);
   }
   assert.equal(observed.size, 12);
+});
+
+test("档期可跨月反选，重叠的区间合并，单日取消后只移除当天", () => {
+  const first = selectDates([], "2028-02-28", "2028-03-01");
+  const merged = selectDates(first, "2028-03-03", "2028-02-29");
+  assert.deepEqual(merged, intervals("2028-02-28 至 2028-03-03"));
+  assert.deepEqual(first, intervals("2028-02-28至2028-03-01"));
+  const split = selectDates(merged, "2028-02-29");
+  assert.deepEqual(split, intervals("2028-02-28，2028-03-01至2028-03-03"));
+  assert.deepEqual(
+    selectDates(split, "2028-02-28"),
+    intervals("2028-03-01至2028-03-03"),
+  );
+});
+
+test("多选日期按时间排序，相邻日期可以单独取消", () => {
+  const selected = selectDates(intervals("2027-01-01"), "2026-12-31");
+  assert.deepEqual(selected, intervals("2026-12-31，2027-01-01"));
+  assert.deepEqual(
+    selectDates(selected, "2027-01-01"),
+    intervals("2026-12-31"),
+  );
+  assert.deepEqual(selectDates(selected, "2027-01-01", "2027-01-01"), selected);
+});
+
+test("连续和跳选日期混合时，逐日核对与批量测算完全一致", () => {
+  const settings = initialSettings();
+  const dates = [
+    "2026-12-31",
+    "2027-01-01",
+    "2027-04-17",
+    "2027-04-18",
+    "2027-02-05",
+    "2027-02-06",
+    "2028-02-29",
+    "2028-03-01",
+  ];
+  const together = calculate(dates, bride, groom, settings);
+  for (const item of together) {
+    assert.deepEqual(item, calculate([item.date], bride, groom, settings)[0]);
+  }
+});
+
+test("必须项冲突的优先级高于其他待核对项，与行顺序无关", () => {
+  const settings = just("parents");
+  settings.levels.week = "must";
+  settings.weekdays = [0];
+  const [day] = calculate(["2027-04-17"], bride, groom, settings);
+  assert.equal(day.status, "已排除");
+  assert.equal(day.score, null);
+  settings.levels.week = "off";
+  settings.levels.yi = "must";
+  assert.equal(
+    calculate(["2027-04-18"], bride, groom, settings)[0].status,
+    "已排除",
+  );
 });

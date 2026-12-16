@@ -1,150 +1,294 @@
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LunarYear, LunarMonth } from "lunar-typescript";
-import { useState } from "preact/hooks";
 import { birthday, two, groups, ids, rules, levels } from "./calendar";
-import type { Birth, Level, Settings, RuleId, Schedule } from "./calendar";
-import { askAnalysis, type Proposal } from "./analysis";
-export function Icon({ name, size = 20 }: { name: string; size?: number }) {
-  const paths: Record<string, string> = {
-    calendar: "M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5",
-    book: "M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14",
-    tune: "M3 7h6m4 0h8M3 17h10m4 0h4 M9 4v6m4 4v6",
-    arrow: "M4 12h15m-6-6 6 6-6 6",
-    chevron: "m8 10 4 4 4-4",
-    clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 6v6l4 2",
-    people:
-      "M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M2 21v-2a6 6 0 0 1 12 0v2 M15 5a4 4 0 0 1 0 7m2 3a5 5 0 0 1 5 5",
-    check: "m5 12 4 4 10-10",
-    leaf: "M3 20c5-9 12-9 17-16 M7 14C4 8 11 5 20 4c1 9-4 15-11 13",
-    lock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3",
-    spark: "m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z",
-  };
-  return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.6"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d={paths[name]} />
-    </svg>
-  );
-}
+import type {
+  Birth,
+  Level,
+  Settings,
+  RuleId,
+  Schedule,
+  Parent,
+} from "./calendar";
+import { Icon } from "./Icon";
+import {
+  Choice,
+  Check,
+  Segments,
+  DateListField,
+  Popup,
+  numbered,
+} from "./Controls";
+
+const lunarDays = Array.from({ length: 30 }, (_, i) =>
+  i === 19
+    ? "二十"
+    : i === 29
+      ? "三十"
+      : ["初", "十", "廿"][Math.floor(i / 10)] + "一二三四五六七八九十"[i % 10],
+);
+
 export function BirthField({
   label,
   birth,
   onChange,
   max,
+  error,
 }: {
   label: string;
   birth: Birth;
   onChange: (b: Birth) => void;
   max: string;
+  error?: string;
 }) {
-  const [y, m, d] = birth.value.split("-").map(Number);
-  const year = Number(max.slice(0, 4)),
-    leap = y ? LunarYear.fromYear(y).getLeapMonth() : 0;
+  const [year, month, day] = birth.value.split("-").map(Number);
+  const lunar = birth.kind === "农历";
+  const leap = lunar && year ? LunarYear.fromYear(year).getLeapMonth() : 0;
+  const months = numbered(12, "月");
+  if (leap) months.splice(leap, 0, "闰" + leap + "月");
   const count =
-    y && m
-      ? (LunarMonth.fromYm(y, birth.leap ? -m : m)?.getDayCount() ?? 30)
-      : 30;
-  function lunarValue(ny: number, nm: number, nd: number, leap = false) {
+    year && month
+      ? lunar
+        ? (LunarMonth.fromYm(
+            year,
+            birth.leap ? -month : month,
+          )?.getDayCount() ?? 30)
+        : new Date(Date.UTC(year, month, 0)).getUTCDate()
+      : 0;
+  const days = lunar ? lunarDays.slice(0, count) : numbered(count, "日");
+  function change(y: number, m = 0, d = 0, isLeap = false) {
     onChange({
       ...birth,
-      value: [ny || "", nm ? two(nm) : "", nd ? two(nd) : ""].join("-"),
-      leap,
+      value: [y, m ? two(m) : "", d ? two(d) : ""].join("-"),
+      leap: isLeap,
     });
   }
-  let summary = "";
-  try {
-    if (birth.value && !birth.value.endsWith("-")) {
-      const l = birthday(birth);
-      summary = "属" + l.getYearShengXiao() + " · 公历 " + l.getSolar().toYmd();
-    }
-  } catch {}
+  const invalid = !year ? "year" : !month ? "month" : "day";
+  const full = day && day <= count ? birthday(birth) : null;
   return (
     <fieldset class="birth">
       <legend>{label}生日</legend>
+      <Segments
+        label={label + "历法"}
+        options={["公历", "农历"] as const}
+        value={birth.kind}
+        set={(kind) => {
+          if (kind !== birth.kind) onChange({ kind, value: "", leap: false });
+        }}
+      />
       <div class="birth-controls">
-        <select
-          aria-label={label + "历法"}
-          value={birth.kind}
-          onChange={(e) =>
-            onChange({
-              kind: e.currentTarget.value as Birth["kind"],
-              value: "",
-              leap: false,
-            })
+        <Choice
+          label={label + "出生年份"}
+          errorId={error && invalid === "year" ? "form-error" : undefined}
+          value={year ? year + "年" : ""}
+          placeholder="年"
+          initial="1995年"
+          options={numbered(+max.slice(0, 4) - 1899, "年", 1900).reverse()}
+          set={(v) => change(parseInt(v))}
+        />
+        <Choice
+          label={label + "出生月份"}
+          errorId={error && invalid === "month" ? "form-error" : undefined}
+          value={month ? (birth.leap ? "闰" : "") + month + "月" : ""}
+          placeholder="月"
+          disabled={!year}
+          options={months}
+          set={(v) =>
+            change(year, parseInt(v.replace("闰", "")), 0, v.startsWith("闰"))
           }
-        >
-          <option>公历</option>
-          <option>农历</option>
-        </select>
-        {birth.kind === "公历" ? (
-          <input
-            aria-label={label + "生日"}
-            type="date"
-            min="1900-01-01"
-            max={max}
-            required
-            value={birth.value}
-            onInput={(e) =>
-              onChange({ ...birth, value: e.currentTarget.value })
-            }
-          />
-        ) : (
-          <div class="lunar-fields">
-            <select
-              required
-              aria-label={label + "农历年"}
-              value={y || ""}
-              onChange={(e) => lunarValue(+e.currentTarget.value, 0, 0)}
-            >
-              <option value="">年</option>
-              {Array.from({ length: year - 1899 }, (_, i) => (
-                <option value={year - i}>{year - i}</option>
-              ))}
-            </select>
-            <select
-              required
-              aria-label={label + "农历月"}
-              value={m ? (birth.leap ? -m : m) : ""}
-              onChange={(e) => {
-                const v = +e.currentTarget.value;
-                lunarValue(y, Math.abs(v), 0, v < 0);
-              }}
-            >
-              <option value="">月</option>
-              {Array.from({ length: 12 }, (_, i) => i + 1).flatMap((n) => [
-                <option value={n}>{n}月</option>,
-                leap === n && <option value={-n}>闰{n}月</option>,
-              ])}
-            </select>
-            <select
-              required
-              aria-label={label + "农历日"}
-              value={d || ""}
-              onChange={(e) =>
-                lunarValue(y, m, +e.currentTarget.value, birth.leap)
-              }
-            >
-              <option value="">日</option>
-              {Array.from({ length: count }, (_, i) => (
-                <option value={i + 1}>{i + 1}</option>
-              ))}
-            </select>
-          </div>
-        )}
+        />
+        <Choice
+          label={label + "出生日"}
+          errorId={error && invalid === "day" ? "form-error" : undefined}
+          value={days[day - 1] ?? ""}
+          placeholder="日"
+          disabled={!month}
+          options={days}
+          set={(v) => change(year, month, days.indexOf(v) + 1, birth.leap)}
+        />
       </div>
-      {summary && <small>{summary}</small>}
+      {error && (
+        <small class="error" id="form-error" role="alert">
+          {error}
+        </small>
+      )}
+      {full && !error && (
+        <small>
+          属{full.getYearShengXiao()} ·{" "}
+          {lunar
+            ? "公历 " + full.getSolar().toYmd()
+            : "农历 " +
+              full.getMonthInChinese() +
+              "月" +
+              full.getDayInChinese()}
+        </small>
+      )}
     </fieldset>
   );
 }
-export function LevelSelect({
+
+function MonthDayPicker({
+  parent,
+  pick,
+}: {
+  parent: Parent;
+  pick: (value: string) => void;
+}) {
+  const [savedMonth, savedDay] = parent.value.split("-").map(Number);
+  const [month, setMonth] = useState(savedMonth);
+  const grid = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const selected = grid.current?.querySelector<HTMLButtonElement>(
+      '[aria-pressed="true"]',
+    );
+    (selected ?? grid.current?.querySelector("button"))?.focus({
+      preventScroll: true,
+    });
+  }, [month]);
+  // Without a birth year February 29 is a valid choice.
+  const options = !month
+    ? numbered(12, "月")
+    : parent.kind === "公历"
+      ? numbered(new Date(Date.UTC(2000, month, 0)).getUTCDate(), "日")
+      : lunarDays;
+  return (
+    <div class="month-day">
+      <div class="title-row">
+        {month ? (
+          <button type="button" class="text-button" onClick={() => setMonth(0)}>
+            <Icon name="left" size={16} />
+            {month}月
+          </button>
+        ) : (
+          <span>选择月份</span>
+        )}
+        {parent.value && (
+          <button type="button" class="text-button" onClick={() => pick("")}>
+            清空
+          </button>
+        )}
+      </div>
+      <div ref={grid} class={month ? "picker-grid days" : "picker-grid months"}>
+        {options.map((option, i) => (
+          <button
+            type="button"
+            key={option}
+            aria-pressed={
+              month
+                ? month === savedMonth && savedDay === i + 1
+                : savedMonth === i + 1
+            }
+            onClick={() =>
+              month ? pick(two(month) + "-" + two(i + 1)) : setMonth(i + 1)
+            }
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ParentBirthday({
+  parent,
+  set,
+}: {
+  parent: Parent;
+  set: (value: string) => void;
+}) {
+  const [month, day] = parent.value.split("-").map(Number);
+  return (
+    <Popup
+      label={parent.name + "生日月日"}
+      type="dialog"
+      disabled={!parent.enabled}
+      trigger={
+        <>
+          {parent.value ? (
+            month +
+            "月" +
+            (parent.kind === "公历" ? day + "日" : lunarDays[day - 1])
+          ) : (
+            <span class="placeholder">选择月日</span>
+          )}
+          <Icon name="calendar" size={16} />
+        </>
+      }
+    >
+      {(close) => (
+        <MonthDayPicker
+          parent={parent}
+          pick={(value) => {
+            set(value);
+            close();
+          }}
+        />
+      )}
+    </Popup>
+  );
+}
+
+function ScheduleName({
+  value,
+  set,
+}: {
+  value: string;
+  set: (name: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const editor = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!editing) return;
+    editor.current?.focus();
+    window.getSelection()?.selectAllChildren(editor.current!);
+  }, [editing]);
+
+  if (!editing)
+    return (
+      <button
+        ref={trigger}
+        type="button"
+        class="schedule-name"
+        aria-label={"编辑安排名称 " + value}
+        onClick={() => setEditing(true)}
+      >
+        <span>{value}</span>
+        <Icon name="edit" size={16} />
+      </button>
+    );
+  return (
+    <span
+      ref={editor}
+      class="schedule-name"
+      role="textbox"
+      aria-label="安排名称"
+      tabIndex={0}
+      contentEditable="plaintext-only"
+      enterkeyhint="done"
+      onKeyDown={(e) => {
+        if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+        e.preventDefault();
+        if (e.key === "Escape") e.currentTarget.textContent = value;
+        e.currentTarget.blur();
+        requestAnimationFrame(() =>
+          trigger.current?.focus({ preventScroll: true }),
+        );
+      }}
+      onBlur={(e) => {
+        const name = (e.currentTarget.textContent ?? "")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (name) set(Array.from(name).slice(0, 80).join(""));
+        setEditing(false);
+      }}
+    >
+      {value}
+    </span>
+  );
+}
+
+function LevelSelect({
   value,
   set,
   label,
@@ -154,33 +298,53 @@ export function LevelSelect({
   label: string;
 }) {
   return (
-    <select
-      aria-label={label + "要求"}
-      value={value}
-      onChange={(e) => set(e.currentTarget.value as Level)}
-    >
-      {Object.entries(levels).map(([v, l]) => (
-        <option value={v}>{l}</option>
-      ))}
-    </select>
+    <Choice
+      label={label + "要求"}
+      options={Object.values(levels)}
+      value={levels[value]}
+      set={(v) =>
+        set((Object.keys(levels) as Level[]).find((k) => levels[k] === v)!)
+      }
+    />
   );
 }
+
+function weekdaySummary(days: number[]) {
+  if (!days.length) return "未选择星期";
+  if (days.length === 7) return "星期不限";
+  if (days.length > 2) return `已选每周 ${days.length} 天`;
+  return [1, 2, 3, 4, 5, 6, 0]
+    .filter((day) => days.includes(day))
+    .map((day) => "周" + "日一二三四五六"[day])
+    .join("、");
+}
+
+function RuleStatus({ choices }: { choices: Level[] }) {
+  const must = choices.filter((v) => v === "must").length;
+  const prefer = choices.filter((v) => v === "prefer").length;
+  if (!must && !prefer) return <span class="rule-status off">未启用</span>;
+  const mixed = must + prefer !== choices.length || (must > 0 && prefer > 0);
+  return (
+    <span class="rule-status">
+      {must > 0 && (
+        <span class="must">{mixed ? `${must} 项必须` : levels.must}</span>
+      )}
+      {prefer > 0 && <span>{mixed ? `${prefer} 项偏好` : levels.prefer}</span>}
+    </span>
+  );
+}
+
 export function SettingsForm({
   s,
   update,
-  note,
-  setNote,
-  range,
+  start,
+  weekError,
 }: {
+  weekError?: string;
   s: Settings;
   update: (s: Settings) => void;
-  note: string;
-  setNote: (n: string) => void;
-  range: string;
+  start: string;
 }) {
-  const [items, setItems] = useState<Proposal[]>([]),
-    [message, setMessage] = useState(""),
-    [busy, setBusy] = useState(false);
   const setLevel = (id: RuleId, level: Level) =>
     update({ ...s, levels: { ...s.levels, [id]: level } });
   const schedule = (key: string, v: Partial<Schedule>) =>
@@ -196,47 +360,48 @@ export function SettingsForm({
         { key: crypto.randomUUID(), name, include, level: "must", dates: "" },
       ],
     });
-  function apply(p: Proposal) {
-    if (p.type === "schedule")
-      update({
-        ...s,
-        schedules: [
-          ...s.schedules,
-          {
-            key: crypto.randomUUID(),
-            name: p.name,
-            include: p.include,
-            dates: p.dates,
-            level: p.level,
-          },
-        ],
-      });
-    else if (p.type !== "question")
-      update({
-        ...s,
-        levels: { ...s.levels, [p.type]: p.level },
-        ...(p.type === "week" && p.weekdays.length
-          ? { weekdays: p.weekdays }
-          : {}),
-        ...(p.type === "month" ? { small: p.small } : {}),
-      });
-    setItems(items.filter((x) => x !== p));
-  }
+  const enabled = s.schedules.filter((item) => item.level !== "off");
+  const blocked = enabled.filter((item) => !item.include).length;
+  const available = enabled.length - blocked;
+  const familyRules = [];
+  if (s.levels.parents !== "off") familyRules.push("避开父母生日");
+  if (blocked) familyRules.push(`${blocked} 项避让安排`);
+  const monthRule =
+    s.levels.month === "must" && !s.small
+      ? "按新娘生肖选大利月"
+      : "按新娘生肖选大利月、小利月";
+  const hints = [
+    "黄历标明当天适合结婚",
+    "避开与两人属相相冲的日子",
+    monthRule,
+    "核对三娘煞、杨公忌、不将日等",
+    familyRules.join(" · ") || "避开父母生日或家人不便的日期",
+    [
+      s.levels.week === "off" ? "婚礼星期" : weekdaySummary(s.weekdays),
+      available ? `${available} 项可用档期` : "可添加酒店或亲友档期",
+    ].join(" · "),
+  ];
   return (
     <div class="advanced">
-      <p>「必须满足」决定日期能否推荐；「尽量满足」用于比较合适的日期。</p>
-      {groups.map((group, g) => (
-        <details class="rule-group">
-          <summary>
-            {group}
-            <Icon name="chevron" size={16} />
-          </summary>
-          <div>
-            {ids
-              .filter((id) => rules[id][1] === g)
-              .map((id) => (
+      {groups.map((group, g) => {
+        const groupRules = ids.filter((id) => rules[id][1] === g);
+        const schedules = s.schedules.filter((x) => (x.include ? 5 : 4) === g);
+        const choices = [
+          ...groupRules.map((id) => s.levels[id]),
+          ...schedules.map((item) => item.level),
+        ];
+        return (
+          <details class="rule-group" id={"group-" + g} key={group}>
+            <summary>
+              <Icon name="chevron" size={16} />
+              <span class="rule-name">{group}</span>
+              <span class="rule-hint">{hints[g]}</span>
+              <RuleStatus choices={choices} />
+            </summary>
+            <div class="rule-options">
+              {groupRules.map((id) => (
                 <div class="rule-line">
-                  <label>{rules[id][0]}</label>
+                  <span>{rules[id][0]}</span>
                   <LevelSelect
                     value={s.levels[id]}
                     set={(v) => setLevel(id, v)}
@@ -244,113 +409,86 @@ export function SettingsForm({
                   />
                 </div>
               ))}
-            {g === 2 && s.levels.month === "must" && (
-              <label>
-                <input
-                  type="checkbox"
+              {g === 2 && s.levels.month === "must" && (
+                <Check
+                  label="也接受小利月"
                   checked={s.small}
-                  onChange={(e) =>
-                    update({ ...s, small: e.currentTarget.checked })
-                  }
+                  onChange={(small) => update({ ...s, small })}
                 />
-                也接受小利月
-              </label>
-            )}
-            {g === 5 && s.levels.week !== "off" && (
-              <div class="week-picks">
-                {[1, 2, 3, 4, 5, 6, 0].map((n) => (
-                  <label>
-                    <input
-                      type="checkbox"
+              )}
+              {g === 5 && weekError && (
+                <small id="form-error" class="error" role="alert">
+                  {weekError}
+                </small>
+              )}
+              {g === 5 && s.levels.week !== "off" && (
+                <div class="week-picks" id="entry-week">
+                  {[1, 2, 3, 4, 5, 6, 0].map((n) => (
+                    <Check
+                      label={"周" + "日一二三四五六"[n]}
                       checked={s.weekdays.includes(n)}
-                      onChange={(e) =>
+                      onChange={(checked) =>
                         update({
                           ...s,
-                          weekdays: e.currentTarget.checked
+                          weekdays: checked
                             ? [...s.weekdays, n]
                             : s.weekdays.filter((x) => x !== n),
                         })
                       }
                     />
-                    {"周" + "日一二三四五六"[n]}
-                  </label>
-                ))}
-              </div>
-            )}
-            {g === 4 && s.levels.parents !== "off" && (
-              <div class="family">
-                <small>勾选需要核对的家人。不知道生日可暂时留空。</small>
-                {s.parents.map((p, i) => {
-                  const edit = (v: Partial<typeof p>) =>
-                    update({
-                      ...s,
-                      parents: s.parents.map((a, j) =>
-                        j === i ? { ...a, ...v } : a,
-                      ),
-                    });
-                  return (
-                    <div class="family-row">
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={p.enabled}
-                          onChange={(e) =>
-                            edit({ enabled: e.currentTarget.checked })
-                          }
-                        />
-                        {p.name}
-                      </label>
-                      <select
-                        aria-label={p.name + "生日历法"}
-                        disabled={!p.enabled}
-                        value={p.kind}
-                        onChange={(e) =>
-                          edit({ kind: e.currentTarget.value as typeof p.kind })
-                        }
+                  ))}
+                </div>
+              )}
+              {g === 4 && s.levels.parents !== "off" && (
+                <div class="family" id="entry-parents">
+                  <small>勾选需要核对的家人。不知道生日可暂时留空。</small>
+                  {s.parents.map((p, i) => {
+                    const edit = (v: Partial<typeof p>) =>
+                      update({
+                        ...s,
+                        parents: s.parents.map((a, j) =>
+                          j === i ? { ...a, ...v } : a,
+                        ),
+                      });
+                    return (
+                      <div
+                        class="family-row"
+                        key={p.name}
+                        data-incomplete={p.enabled && !p.value ? "" : undefined}
                       >
-                        <option>公历</option>
-                        <option>农历</option>
-                        <option>闰月</option>
-                      </select>
-                      <input
-                        aria-label={p.name + "生日月日"}
-                        disabled={!p.enabled}
-                        placeholder="MM-DD"
-                        maxLength={5}
-                        value={p.value}
-                        onInput={(e) => edit({ value: e.currentTarget.value })}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            {(g === 4 || g === 5) && (
-              <>
-                {s.schedules
-                  .filter((x) => (x.include ? 5 : 4) === g)
-                  .map((x) => (
-                    <div class="schedule">
-                      <input
-                        aria-label="安排名称"
+                        <Check
+                          label={p.name}
+                          checked={p.enabled}
+                          onChange={(enabled) => edit({ enabled })}
+                        />
+                        <Choice
+                          label={p.name + "生日历法"}
+                          value={p.kind}
+                          options={["公历", "农历", "闰月"] as const}
+                          disabled={!p.enabled}
+                          set={(kind) => edit({ kind, value: "" })}
+                        />
+                        <ParentBirthday
+                          parent={p}
+                          set={(value) => edit({ value })}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {(g === 4 || g === 5) && (
+                <>
+                  {schedules.map((x) => (
+                    <div class="schedule" id={"entry-" + x.key} key={x.key}>
+                      <ScheduleName
                         value={x.name}
-                        maxLength={80}
-                        onInput={(e) =>
-                          schedule(x.key, { name: e.currentTarget.value })
-                        }
+                        set={(name) => schedule(x.key, { name })}
                       />
                       <LevelSelect
                         value={x.level}
                         set={(v) => schedule(x.key, { level: v })}
                         label={x.name}
-                      />
-                      <input
-                        aria-label={x.name + "日期"}
-                        value={x.dates}
-                        placeholder="2027-10-02，或 2027-10-01~2027-10-07"
-                        onInput={(e) =>
-                          schedule(x.key, { dates: e.currentTarget.value })
-                        }
                       />
                       <button
                         type="button"
@@ -365,101 +503,34 @@ export function SettingsForm({
                       >
                         移除
                       </button>
+                      <DateListField
+                        label={x.name + "日期"}
+                        start={start}
+                        value={x.dates}
+                        set={(dates) => schedule(x.key, { dates })}
+                      />
                     </div>
                   ))}
-                <button
-                  type="button"
-                  class="text-button"
-                  onClick={() =>
-                    addSchedule(
-                      g === 4 ? "家庭避让日" : "酒店可用档期",
-                      g === 5,
-                    )
-                  }
-                >
-                  {g === 4 ? "＋ 添加不可用日期" : "＋ 添加场地或亲友可用日期"}
-                </button>
-              </>
-            )}
-          </div>
-        </details>
-      ))}
-      <label class="note-label">
-        给 AI 的备注
-        <textarea
-          maxLength={1000}
-          value={note}
-          disabled={busy}
-          onInput={(e) => {
-            setNote(e.currentTarget.value);
-            setItems([]);
-            setMessage("");
-          }}
-          placeholder="例如：最好周六，酒店只剩 10 月 2 日和 3 日。"
-        />
-      </label>
-      <button
-        class="secondary"
-        type="button"
-        disabled={busy || !note.trim()}
-        onClick={async () => {
-          setBusy(true);
-          setMessage("");
-          setItems([]);
-          try {
-            const r = await askAnalysis<{ items: Proposal[] }>({
-              mode: "notes",
-              note,
-              range,
-            });
-            setItems(r.items);
-            setMessage(
-              r.items.length
-                ? "请核对后逐条应用，原设置将在应用后更新。"
-                : "请补充更具体的要求。",
-            );
-          } catch (e) {
-            setMessage((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Icon name="spark" size={15} />
-        {busy ? "正在整理…" : "整理为条件"}
-      </button>
-      <small>点击后仅发送备注和意向时段至 DeepSeek。</small>
-      <p role="status">{message}</p>
-      {items.map((p) => (
-        <div class="proposal">
-          <span>
-            {p.name}
-            <small>
-              {p.type === "question"
-                ? "请补充后重新整理"
-                : levels[p.level] +
-                  (p.dates ? " · " + p.dates : "") +
-                  (p.type === "week"
-                    ? " · " +
-                      p.weekdays
-                        .map((x) => "周" + "日一二三四五六"[x])
-                        .join("、")
-                    : "")}
-            </small>
-          </span>
-          {p.type !== "question" && (
-            <button type="button" onClick={() => apply(p)}>
-              应用
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setItems(items.filter((x) => x !== p))}
-          >
-            忽略
-          </button>
-        </div>
-      ))}
+                  <button
+                    type="button"
+                    class="text-button"
+                    onClick={() =>
+                      addSchedule(
+                        g === 4 ? "家庭避让日" : "酒店可用档期",
+                        g === 5,
+                      )
+                    }
+                  >
+                    {g === 4
+                      ? "＋ 添加不可用日期"
+                      : "＋ 添加场地或亲友可用日期"}
+                  </button>
+                </>
+              )}
+            </div>
+          </details>
+        );
+      })}
     </div>
   );
 }

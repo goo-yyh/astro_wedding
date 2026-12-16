@@ -115,6 +115,39 @@ export function intervals(value: string) {
       return { start, end };
     });
 }
+
+export type DateWindow = { start: string; end: string };
+
+// A single click toggles one day. A pair of endpoints adds the entire range.
+export function selectDates(
+  windows: DateWindow[],
+  day: string,
+  anchor?: string,
+) {
+  if (!anchor && windows.some(({ start, end }) => start <= day && day <= end)) {
+    const selected = solar(day);
+    return windows.flatMap(({ start, end }) => {
+      if (day < start || day > end) return [{ start, end }];
+      const remaining: DateWindow[] = [];
+      if (day > start)
+        remaining.push({ start, end: selected.next(-1).toYmd() });
+      if (day < end) remaining.push({ start: selected.next(1).toYmd(), end });
+      return remaining;
+    });
+  }
+  const [start, end] = [day, anchor ?? day].sort();
+  const sorted = [...windows, { start, end }].sort((a, b) =>
+    a.start.localeCompare(b.start),
+  );
+  const merged: DateWindow[] = [];
+  for (const window of sorted) {
+    const last = merged.at(-1);
+    if (!last || last.end < window.start) merged.push({ ...window });
+    else if (window.end > last.end) last.end = window.end;
+  }
+  return merged;
+}
+
 export function dateRange(start: string, end: string) {
   const first = solar(start);
   solar(end);
@@ -171,6 +204,49 @@ const yangDays = new Set([
   "11-21",
   "12-19",
 ]);
+// Required rules gate eligibility. Each non-empty preference group has the
+// same weight, regardless of the number of rules in that group.
+function rate(rows: Row[]) {
+  const totals = groups.map(() => ({ sum: 0, count: 0 }));
+  let status: Status = "可推荐";
+  let hasMust = false,
+    hasPreference = false;
+  for (const { level, value, group } of rows) {
+    if (level === "must") {
+      hasMust = true;
+      if (value === 0) status = "已排除";
+      else if (value === null && status !== "已排除") status = "待核对";
+    } else if (level === "prefer") {
+      hasPreference = true;
+      if (value === null) continue;
+      totals[group].sum += value;
+      totals[group].count++;
+    }
+  }
+  const breakdown: Candidate["breakdown"] = [];
+  totals.forEach(({ sum, count }, i) => {
+    if (count)
+      breakdown.push({
+        group: groups[i],
+        points: (100 * sum) / count,
+        checked: count,
+      });
+  });
+  let score: number | null = null;
+  if (status === "可推荐") {
+    if (breakdown.length)
+      score = Math.round(
+        breakdown.reduce((sum, g) => sum + g.points, 0) / breakdown.length,
+      );
+    else if (hasMust && !hasPreference) score = 100;
+  }
+  return { status, score, breakdown };
+}
+
+export function marriageSuitable(yi: string[], ji: string[]) {
+  return yi.includes("嫁娶") && !ji.includes("嫁娶");
+}
+
 export function calculate(
   dates: string[],
   bride: Birth,
@@ -198,10 +274,17 @@ export function calculate(
     ...item,
     windows: item.level === "off" ? [] : intervals(item.dates),
   }));
+  const known = parents.filter((p) => p.value);
+  // The next day's lunar date is already needed for the solar term check.
+  // Reuse it only for consecutive dates in this calculation.
+  let tomorrow: Lunar | undefined;
   return dates
     .map((date) => {
-      const day = solar(date),
-        l = day.getLunar(),
+      const l =
+        tomorrow?.getSolar().toYmd() === date
+          ? tomorrow
+          : solar(date).getLunar();
+      const day = l.getSolar(),
         week = day.getWeek();
       const m = l.getMonth(),
         d = l.getDay(),
@@ -228,7 +311,7 @@ export function calculate(
         clash = l.getDayChongShengXiao();
       add(
         "yi",
-        yi.includes("嫁娶") && !ji.includes("嫁娶"),
+        marriageSuitable(yi, ji),
         ji.includes("嫁娶")
           ? "忌项列有嫁娶"
           : yi.includes("嫁娶")
@@ -263,7 +346,8 @@ export function calculate(
       );
       const yang = m > 0 && yangDays.has(m + "-" + d);
       add("yang", !yang, yang ? "当日为杨公忌" : "未逢杨公忌");
-      const term = day.next(1).getLunar().getJieQi();
+      tomorrow = day.next(1).getLunar();
+      const term = tomorrow.getJieQi();
       const li = ["春分", "夏至", "秋分", "冬至"].includes(term),
         jue = ["立春", "立夏", "立秋", "立冬"].includes(term);
       add("li", !li, li ? "次日为" + term : "未逢四离");
@@ -276,7 +360,6 @@ export function calculate(
         ["成", "开", "定", "满"].includes(star),
         "当日为" + star + "日",
       );
-      const known = parents.filter((p) => p.value);
       const hits = known.filter((p) =>
         p.kind === "公历"
           ? date.slice(5) === p.value
@@ -325,46 +408,11 @@ export function calculate(
                 : "已避开指定日期",
         });
       }
-      const status: Status = rows.some(
-        (r) => r.level === "must" && r.value === 0,
-      )
-        ? "已排除"
-        : rows.some((r) => r.level === "must" && r.value === null)
-          ? "待核对"
-          : "可推荐";
-      const grouped = groups
-        .map((_, g) =>
-          rows.filter(
-            (r) => r.group === g && r.level === "prefer" && r.value !== null,
-          ),
-        )
-        .filter((a) => a.length);
-      const breakdown = grouped.map((items) => ({
-        group: groups[items[0].group],
-        points:
-          (100 * items.reduce((sum, r) => sum + (r.value ?? 0), 0)) /
-          items.length,
-        checked: items.length,
-      }));
-      let score: number | null = null;
-      if (status === "可推荐") {
-        if (breakdown.length)
-          score = Math.round(
-            breakdown.reduce((sum, g) => sum + g.points, 0) / breakdown.length,
-          );
-        else if (
-          rows.some((r) => r.level === "must") &&
-          !rows.some((r) => r.level === "prefer")
-        )
-          score = 100;
-      }
       return {
         date,
         lunar: l.getMonthInChinese() + "月" + l.getDayInChinese(),
         week,
-        status,
-        score,
-        breakdown,
+        ...rate(rows),
         rows,
         yi,
         ji,
