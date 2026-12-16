@@ -1,3 +1,4 @@
+import { weddingYears, weddingYearPath } from "../wedding/years";
 import type { APIRoute } from "astro";
 import { servicePages } from "../wedding/service";
 
@@ -5,7 +6,7 @@ export const GET: APIRoute = ({ site }) => {
   const pages = [
     "/",
     "/guide/",
-    "/wedding-dates/2027/",
+    ...weddingYears.map(weddingYearPath),
     ...Object.keys(servicePages).map((path) => `/${path}/`),
   ];
   const urls = pages.map(

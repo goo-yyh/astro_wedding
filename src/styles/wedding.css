@@ -2090,3 +2090,35 @@ summary {
 .guide a.primary { display: inline-flex; align-items: center; gap: 8px; border-radius: 5px; text-decoration: none; }
 .guide thead { background: var(--paper); }
 .guide h1 { margin-bottom: 14px; }
+
+.reference h3 {
+  margin-top: 14px;
+  font-size: 14px;
+}
+.year-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 6px;
+  margin-block: 10px 16px;
+}
+.reference .year-links { margin-bottom: 0; }
+.year-links a {
+  padding: 10px 2px;
+  border-radius: 6px;
+  font-size: 14px;
+  text-align: center;
+  text-decoration: none;
+  background: var(--redwash);
+  color: var(--red);
+}
+.year-links a:hover, .year-links a:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 1px;
+}
+.year-links [aria-current="page"] {
+  background: var(--red);
+  color: white;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

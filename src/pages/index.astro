@@ -1,11 +1,17 @@
 ---
 import WeddingLayout from "../layouts/WeddingLayout.astro";
+import { YearLinks } from "../wedding/YearLinks";
 import Planner from "../wedding/Planner";
 ---
 <WeddingLayout
   title="婚期计算器 | 结婚吉日查询与婚礼日期对比 · Wedding Savior"
   description="输入新人的公历或农历生日，按黄历宜嫁娶、生肖避冲、女方行嫁月、周末和酒店档期筛选婚期。查看首选日期、匹配分和逐项依据，生日与结果仅在本机处理。"
 >
-  <noscript>请启用 JavaScript 以计算婚期，或先查看<a href="/wedding-dates/2027/">2027 年周末婚期表</a>。</noscript>
+  <noscript>
+    <div class="wrap">
+      请启用 JavaScript 以计算婚期，或先查看周末宜嫁娶日期表。
+      <YearLinks />
+    </div>
+  </noscript>
   <Planner client:load />
 </WeddingLayout>

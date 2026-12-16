@@ -36,6 +36,6 @@ npx --yes --package @playwright/cli playwright-cli -s=wedding-test close
 
 ## 搜索与收录
 
-生产主域名为 https://www.weddingsavior.com/ 。首页静态输出表单，浏览器接管后按北京时间显示实时黄历及默认日期。规则页与 2027 年周末表均可直接阅读。新增公开页时同步更新 `src/pages/sitemap.xml.ts`，不收录用户输入或结果。
+生产主域名为 https://www.weddingsavior.com/ 。首页静态输出表单，浏览器接管后按北京时间显示实时黄历及默认日期。规则页与 2027、2028、2029 年周末表均可直接阅读。扩展年份时只需更新 `src/wedding/years.ts` 的 `weddingYears`，构建时会同步输出年度页面、导航和站点地图。新增公开页时同步更新 `src/pages/sitemap.xml.ts`，不收录用户输入或结果。
 
 `npm run build && npm run check:seo` 检查静态 HTML、规范网址、结构化数据、站点地图和验证文件。发布后用 `npm run check:seo -- --live` 检查线上页面。首次发布或所有页面变更后可用 `npm run indexnow` 校验并通知 IndexNow。该命令会提交站点地图内所有页面，请勿对未变更的页面反复提交。首页的两项站长验证标签和 public 下的 IndexNow 验证文件须长期保留。

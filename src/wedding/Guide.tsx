@@ -1,3 +1,4 @@
+import { YearLinks } from "./YearLinks";
 import { Icon } from "./Icon";
 import { servicePages } from "./service";
 
@@ -67,10 +68,9 @@ export function Guide({ close }: { close?: () => void }) {
       <p>
         在「规则与家庭安排」的「实际安排」里添加酒店可用档期，并设为「必须满足」。在日历中点选多个日期，或切换到「连续区间」选择起止日期。所有条件都在当前浏览器内计算。
       </p>
+      <h2>周末宜嫁娶日期表</h2>
+      <YearLinks newTab={!!close} />
       <nav class="guide-links" aria-label="服务信息">
-        <a href="/wedding-dates/2027/" target="_blank" rel="noopener">
-          2027 年周末婚期表
-        </a>
         {Object.entries(servicePages).map(([path, label]) => (
           <a key={path} href={`/${path}/`} target="_blank" rel="noopener">
             {label}

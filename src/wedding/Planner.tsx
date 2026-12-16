@@ -1,3 +1,4 @@
+import { YearLinks } from "./YearLinks";
 import { DateField, DateListField, Segments } from "./Controls";
 import { Icon } from "./Icon";
 import { Guide } from "./Guide";
@@ -453,9 +454,8 @@ export default function Planner() {
                 <p>
                   先确定可用档期，再按公历或农历生日核对生肖和行嫁月。选出两天，即可逐项对比。生日只在本机处理。
                 </p>
-                <a href="/wedding-dates/2027/" target="_blank" rel="noopener">
-                  2027 年周末宜嫁娶日期表 <Icon name="arrow" size={14} />
-                </a>
+                <h3>周末宜嫁娶日期表</h3>
+                <YearLinks newTab />
               </section>
             </aside>
           </div>
