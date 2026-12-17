@@ -85,11 +85,34 @@ async (page) => {
   await click("2027-04-18");
   await click("2027-04-17");
   await click("完成");
+  await matches(".settings-heading", "2 项必须满足 · 1 项偏好");
+  await click("开始测算");
+  await matches(".best-date", "2027年4月17日");
+  await matches(".best-date .score-ring", "100");
+  const detail = "查看依据 2027年4月17日";
+  await click(detail);
+  await matches("dialog .breakdown", "实际安排");
+  await matches("dialog summary", "未启用规则 · 8 项");
+  await click("关闭");
+  await click("修改条件");
+  for (const group of ["女方行嫁月", "传统择日"]) {
+    const summary = page.locator(".rule-group > summary").filter({ hasText: group });
+    check((await summary.innerText()).includes("未启用"), group + "默认状态异常");
+    await rule(group);
+  }
+  for (const name of [
+    "女方行嫁月", "避开三娘煞", "避开杨公忌", "避开四离日",
+    "避开四绝日", "优先不将日", "优先成、开、定、满日",
+  ]) {
+    const label = name + "要求";
+    check((await button(label).innerText()).includes("未启用"), label + "默认状态异常");
+    await select(label, "尽量满足");
+  }
+  await matches(".settings-heading", "2 项必须满足 · 8 项偏好");
   await click("开始测算");
   await matches(".best-date", "2027年4月17日");
   await matches(".best-date .score-ring", "94");
   await matches(".alternative", "已排除");
-  const detail = "查看依据 2027年4月17日";
   await click(detail);
   await matches("dialog .partial", "优先不将日");
   await matches("dialog .breakdown", "83%");

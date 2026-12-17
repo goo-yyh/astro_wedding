@@ -322,7 +322,8 @@ function weekdaySummary(days: number[]) {
 function RuleStatus({ choices }: { choices: Level[] }) {
   const must = choices.filter((v) => v === "must").length;
   const prefer = choices.filter((v) => v === "prefer").length;
-  if (!must && !prefer) return <span class="rule-status off">未启用</span>;
+  if (!must && !prefer)
+    return <span class="rule-status off">{levels.off}</span>;
   const mixed = must + prefer !== choices.length || (must > 0 && prefer > 0);
   return (
     <span class="rule-status">

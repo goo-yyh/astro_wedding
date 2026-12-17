@@ -4,7 +4,7 @@ export type Level = "must" | "prefer" | "off";
 export const levels = {
   must: "必须满足",
   prefer: "尽量满足",
-  off: "不考虑",
+  off: "未启用",
 } as const;
 export const groups = [
   "黄历宜嫁娶",
@@ -17,13 +17,13 @@ export const groups = [
 export const rules = {
   yi: ["黄历宜嫁娶", 0, "must"],
   clash: ["避开双方生肖冲日", 1, "must"],
-  month: ["女方行嫁月", 2, "prefer"],
-  san: ["避开三娘煞", 3, "prefer"],
-  yang: ["避开杨公忌", 3, "prefer"],
-  li: ["避开四离日", 3, "prefer"],
-  jue: ["避开四绝日", 3, "prefer"],
-  bu: ["优先不将日", 3, "prefer"],
-  star: ["优先成、开、定、满日", 3, "prefer"],
+  month: ["女方行嫁月", 2, "off"],
+  san: ["避开三娘煞", 3, "off"],
+  yang: ["避开杨公忌", 3, "off"],
+  li: ["避开四离日", 3, "off"],
+  jue: ["避开四绝日", 3, "off"],
+  bu: ["优先不将日", 3, "off"],
+  star: ["优先成、开、定、满日", 3, "off"],
   parents: ["避开父母生日", 4, "off"],
   week: ["婚礼星期", 5, "prefer"],
 } as const;
@@ -422,7 +422,7 @@ export function calculate(
 }
 export function verdict(r: Row) {
   return r.level === "off"
-    ? "未启用"
+    ? levels.off
     : r.value === null
       ? "待补资料"
       : r.value === 0

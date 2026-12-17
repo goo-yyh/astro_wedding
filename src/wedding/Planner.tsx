@@ -216,7 +216,7 @@ export default function Planner() {
     if (settings.levels.week !== "off" && !settings.weekdays.length) {
       setError({
         field: "week",
-        message: "请至少选中一周中的一天，或将婚礼星期设为「不考虑」。",
+        message: `请至少选中一周中的一天，或将婚礼星期设为「${levels.off}」。`,
       });
       openSettings({ group: rules.week[1], id: "week" });
       return;
@@ -442,7 +442,7 @@ export default function Planner() {
                   <span>用于评分和排序</span>
                 </div>
                 <div>
-                  <b>未启用</b>
+                  <b>{levels.off}</b>
                   <span>不参与筛选和评分</span>
                 </div>
                 <button class="text-button" onClick={() => openSettings()}>
@@ -452,7 +452,7 @@ export default function Planner() {
               <section class="side-rules reference">
                 <h2>婚期怎么选？</h2>
                 <p>
-                  先确定可用档期，再按公历或农历生日核对生肖和行嫁月。选出两天，即可逐项对比。生日只在本机处理。
+                  先填双方生日，再选婚期范围。需要考虑行嫁月或传统择日时，可在「规则与家庭安排」中逐项开启。生日只在本机处理。
                 </p>
                 <h3>周末宜嫁娶日期表</h3>
                 <YearLinks newTab />
