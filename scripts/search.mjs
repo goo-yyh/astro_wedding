@@ -4,6 +4,8 @@ import { readFile, readdir } from "node:fs/promises";
 const site = new URL("https://www.weddingsavior.com/");
 const live = process.argv.includes("--live");
 const submit = process.argv.includes("--submit");
+const verifyPublisher = live || process.env.VERCEL_ENV === "production";
+const publisher = "pub-3170956588756972";
 assert(!submit || live, "IndexNow requires --live");
 
 async function get(path) {
@@ -38,12 +40,35 @@ assert.equal(keys.length, 1);
 const key = keys[0].slice(0, -4);
 const keyLocation = new URL(keys[0], site);
 assert.equal((await get(keyLocation.pathname)).trim(), key);
+if (verifyPublisher) {
+  assert.equal(
+    await get("/ads.txt"),
+    `google.com, ${publisher}, DIRECT, f08c47fec0942fa0\n`,
+  );
+} else {
+  await assert.rejects(get("/ads.txt"), { code: "ENOENT" });
+}
 
 const titles = await Promise.all(
   urlList.map(async (url) => {
     const { pathname } = new URL(url);
     assert.equal(url, site.origin + pathname);
     const html = await get(pathname);
+    const head = html.split("</head>", 1)[0];
+    assert.deepEqual(
+      head.match(/<meta name="google-adsense-account"[^>]*>/g) ?? [],
+      verifyPublisher
+        ? [`<meta name="google-adsense-account" content="ca-${publisher}">`]
+        : [],
+      url,
+    );
+    assert.doesNotMatch(html, /adsbygoogle|pagead2\.googlesyndication\.com/, url);
+    assert(html.includes('href="/privacy/"'), url);
+    if (pathname === "/privacy/") {
+      assert(html.includes("Google AdSense"));
+      assert(html.includes("https://myadcenter.google.com/"));
+      assert(html.includes("https://optout.aboutads.info/"));
+    }
     assert(html.includes('<link rel="canonical" href="' + url + '">'), url);
     assert(
       html.includes('<meta property="og:url" content="' + url + '">'),

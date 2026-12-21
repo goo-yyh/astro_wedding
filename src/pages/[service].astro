@@ -11,7 +11,7 @@ const title = servicePages[service];
 ---
 <WeddingLayout title={title + " | 婚期计算 Wedding Savior"} description={service === "terms"
   ? "了解婚期计算工具的服务范围、民俗择日规则的适用边界、家庭资料使用要求与联系方式。"
-  : "了解婚期计算如何在浏览器本地处理生日和档期、Vercel 访问统计的范围与联系记录的处理方式。"}>
+  : "了解婚期计算如何在浏览器本地处理生日和档期、Vercel 访问统计的范围、广告偏好与联系记录的处理方式。"}>
   <main class="wrap">
     <article class="document panel guide">
       <a href="/">返回婚期计算</a>
@@ -28,6 +28,9 @@ const title = servicePages[service];
         <p>新人生日、家人生日、档期、规则和计算结果仅在当前浏览器页面中处理。刷新或关闭页面后需要重新填写。</p>
         <h2>访问统计</h2>
         <p>网站由 Vercel 托管，使用 Vercel Web Analytics 统计页面访问量、访问来源和设备类型等信息。我们不会将表单内容或测算结果发送给统计服务。详见 <a href="https://vercel.com/docs/analytics/privacy-policy">Vercel 的统计隐私说明</a>。</p>
+        <h2>广告与 Cookie</h2>
+        <p>本站目前不加载广告。若日后启用 Google AdSense，Google 及其广告合作伙伴可能会读取或设置 Cookie，收集网页地址和 IP 地址，并根据你在本站及其他网站的访问记录投放广告、衡量广告效果。详见 <a href="https://policies.google.com/technologies/partner-sites">Google 如何使用合作网站的数据</a>。</p>
+        <p>你可以在浏览器中管理 Cookie，在 <a href="https://myadcenter.google.com/">Google 我的广告中心</a>关闭个性化广告，或通过 <a href="https://optout.aboutads.info/">AdChoices</a> 停用其他参与广告商的个性化广告。</p>
         <h2>联系记录</h2>
         <p>客服邮件用于答复问题和处理相关请求。你可以通过下方邮箱查询、更正或申请删除我们持有的相关资料。</p>
       </>}

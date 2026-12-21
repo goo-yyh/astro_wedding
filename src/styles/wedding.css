@@ -156,12 +156,22 @@ p {
   line-height: 1.75;
 }
 
-.guide-links {
+.service-links {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 16px;
   margin-top: 16px;
   font-size: 13px;
   color: var(--muted);
+}
+.service-links a {
+  padding: 6px 2px;
+  text-underline-offset: 3px;
+}
+.service-links a:hover,
+.service-links a:focus-visible {
+  color: var(--red);
 }
 .workspace {
   padding-top: clamp(12px, 2.5vh, 26px);
@@ -2086,7 +2096,6 @@ summary {
 .reference { grid-column: 1 / -1; font-size: 14px; padding-bottom: 16px; }
 .reference p { margin: 8px 0; color: var(--muted); }
 .reference a, .guide p a { color: var(--red); }
-.guide-links { flex-wrap: wrap; }
 .guide a.primary { display: inline-flex; align-items: center; gap: 8px; border-radius: 5px; text-decoration: none; }
 .guide thead { background: var(--paper); }
 .guide h1 { margin-bottom: 14px; }

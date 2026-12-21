@@ -1,5 +1,7 @@
 ---
 import Analytics from "@vercel/analytics/astro";
+import { publisher } from "../data/adsense";
+import { servicePages } from "../wedding/service";
 import "../styles/wedding.css";
 
 interface Props {
@@ -62,6 +64,7 @@ const graph = {
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={image} />
     <meta name="twitter:card" content="summary_large_image" />
+    {publisher && <meta name="google-adsense-account" content={`ca-${publisher}`} />}
     {home && <>
       <meta name="google-site-verification" content="RtIEDIWHDQDbpX54HwBhc-r9ZTthYSsDBOiYjDtm8rs" />
       <meta name="msvalidate.01" content="6BE18590C2E3F0641ED482DD0ED9E82B" />
@@ -83,6 +86,15 @@ const graph = {
       </div>
     </header>
     <slot />
+    <footer class="wrap">
+      <nav class="service-links" aria-label="服务信息">
+        {Object.entries(servicePages).map(([path, label]) => (
+          <a href={`/${path}/`} target={home ? "_blank" : undefined} rel="noopener">
+            {label}
+          </a>
+        ))}
+      </nav>
+    </footer>
     {import.meta.env.VERCEL === "1" && <Analytics />}
     <script>
       function markActivePage() {

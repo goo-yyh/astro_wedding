@@ -1,6 +1,5 @@
 import { YearLinks } from "./YearLinks";
 import { Icon } from "./Icon";
-import { servicePages } from "./service";
 
 export function Guide({ close }: { close?: () => void }) {
   return (
@@ -76,13 +75,6 @@ export function Guide({ close }: { close?: () => void }) {
       </p>
       <h2>周末宜嫁娶日期表</h2>
       <YearLinks newTab={!!close} />
-      <nav class="guide-links" aria-label="服务信息">
-        {Object.entries(servicePages).map(([path, label]) => (
-          <a key={path} href={`/${path}/`} target="_blank" rel="noopener">
-            {label}
-          </a>
-        ))}
-      </nav>
       {close ? (
         <button class="primary" onClick={close}>
           返回婚期计算 <Icon name="arrow" size={16} />
